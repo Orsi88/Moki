@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, focusRoutine, hasBridge, pageParams, type FolderOffer, type ProjectSummary, type Starter, type TerminalRef, type ToolInfo, type WorkspaceInfo } from './api';
 import { t, useLang } from './i18n';
+import { WorkspaceSync } from './components/WorkspaceSync';
 import { hiddenIds, setMenuWorkspace } from './side-menu';
 import { Ribbon } from './components/Ribbon';
 import { IdeDialog } from './components/IdeDialog';
@@ -160,6 +161,7 @@ export function App() {
   const note = quickNote && <NoteDialog project={null} path={null}
     projects={projects.filter((p) => !hiddenIds().includes(p.id)).map(({ id, name }) => ({ id, name }))}
     onClose={() => { setQuickNote(false); noteOpener.current?.focus(); }} />;
+  const sync = <WorkspaceSync path={workspace.path} onLeave={() => openWorkspace(null)} />;
   const project = projects.find((p) => p.id === projectId);
   if (!project) {
     return (
@@ -170,6 +172,7 @@ export function App() {
           <footer className="statusbar"><span className="statusbar-spacer" /><UsageStatus names={Object.fromEntries(projects.map((p) => [p.id, p.name]))} /></footer>
         </div>
         {note}
+        {sync}
         {ideCompanion && <IdeDialog project="" tools={tools} onClose={() => setIdeCompanion(false)} onMyAis={() => { setIdeCompanion(false); setSettings('ai'); }} />}
       </>
     );
@@ -178,6 +181,7 @@ export function App() {
     <>
       {!WorkspaceLoaded ? null : <WorkspaceLoaded key={`${workspace.id}:${project.id}`} workspaceId={workspace.id} project={project} tools={tools} onOtherProjectTerminal={openTerminal} onHome={home} onNewLooseNote={openQuickNote} noteProjects={projects.filter((p) => !hiddenIds().includes(p.id)).map(({ id, name }) => ({ id, name }))} settings={settings} onSettings={setSettings} onProjectChanged={onProjectChanged} launchOnOpen={launchOnOpen} startSetup={created?.id === project.id && created.setup} startNotice={created?.id === project.id ? created.notice : ''} pendingTerminal={pendingTerm} onPendingTerminal={() => setPendingTerm(null)} pendingPath={pendingPath} onPendingPath={() => setPendingPath(null)} search={search} onSearch={toggleSearch} onFound={openFound} onToolsChanged={loadTools} />}
       {note}
+      {sync}
     </>
   );
 }

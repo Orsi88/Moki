@@ -6,6 +6,7 @@ import { accessSync, constants, existsSync, readdirSync, statSync, copyFileSync,
 import { access, readdir, readFile, stat } from 'node:fs/promises';
 import { join, basename, extname, resolve, sep } from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { hostname } from 'node:os';
 import { createRequire } from 'node:module';
 import { ROOT, SLUG, readJson, workspaceDir, workspaceLabel } from './repo.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
@@ -183,6 +184,7 @@ export interface ProjectSummary {
   runs: number;
   openRuns: number;
   repository: string; // folder on this machine linked to the project ('' when none)
+  linkElsewhere?: { path: string; machine: string }; // linked on another computer only: where, so this one can choose its own
   linkedSkills: string[]; // global skills this project uses, by name (project.json linkedSkills)
   starter: Starter;
   tags: string[]; // tag ids (project.json tags)
@@ -261,6 +263,7 @@ function summaryOf(id: string, data: Record<string, unknown>, runs: RunState[]):
     runs: runs.length,
     openRuns: runs.filter((r) => !['completed', 'cancelled'].includes(r.status)).length,
     repository: linkedOf(data)?.path ?? '',
+    ...linkedAway(data),
     linkedSkills: Array.isArray(data.linkedSkills) ? data.linkedSkills.filter((s): s is string => typeof s === 'string') : [],
     starter: data.starter === 'blank' || data.starter === 'minimal' ? data.starter : 'qa',
     tags: Array.isArray(data.tags) ? [...new Set(data.tags.filter((s): s is string => typeof s === 'string'))] : [],
@@ -321,13 +324,150 @@ export async function projectSummaryAsync(id: string, root = ROOT): Promise<Proj
 }
 
 // The folder linked with the desktop app's "Choose my folder": the repositories[] entry marked linkedFolder.
+// A workspace kept in a synced folder (Google Drive, OneDrive) opens on several computers, each with the folder in its
+// own place: localPaths holds one path per computer name, localPath the last one linked (what older versions read).
+// This computer uses its own path; without one, the first path recorded (on any computer) that exists here.
 // writeBlocked: the entry says writeAllowed: false, so nothing is ever written there.
 export interface LinkedFolder { path: string; writeBlocked: boolean }
 
-function linkedOf(data: Record<string, unknown>): LinkedFolder | null {
+// The name this computer is known by in localPaths. QA_MACHINE stands in for it in tests.
+export const machineName = (): string => process.env.QA_MACHINE || hostname();
+export const UNKNOWN_MACHINE = 'other';
+
+const linkedEntry = (data: Record<string, unknown>): Record<string, unknown> | undefined => {
   const repos = Array.isArray(data.repositories) ? (data.repositories as Record<string, unknown>[]) : [];
-  const r = repos.find((x) => x?.linkedFolder === true && typeof x.localPath === 'string' && x.localPath);
-  return r ? { path: String(r.localPath), writeBlocked: r.writeAllowed === false } : null;
+  return repos.find((x) => x?.linkedFolder === true && typeof x.localPath === 'string' && x.localPath);
+};
+const pathsOf = (r: Record<string, unknown>): Record<string, string> => {
+  const raw = r.localPaths && typeof r.localPaths === 'object' && !Array.isArray(r.localPaths) ? r.localPaths as Record<string, unknown> : {};
+  return Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string' && !!e[1]));
+};
+// Every path a project's repositories[] name on any computer (a folder recognized on whichever computer opens it).
+export const repositoryPaths = (r: Record<string, unknown>): string[] =>
+  [...new Set([typeof r.localPath === 'string' ? r.localPath : '', ...Object.values(pathsOf(r))].filter(Boolean))];
+
+function linkedOf(data: Record<string, unknown>): LinkedFolder | null {
+  const r = linkedEntry(data);
+  if (!r) return null;
+  const own = pathsOf(r)[machineName()];
+  const path = own ?? repositoryPaths(r).find((p) => existsSync(p)) ?? '';
+  return path ? { path, writeBlocked: r.writeAllowed === false } : null;
+}
+
+// Linked, but not on this computer: the path and the computer it was linked on, for "choose the folder here".
+function linkedAway(data: Record<string, unknown>): { linkElsewhere?: { path: string; machine: string } } {
+  const r = linkedEntry(data);
+  if (!r || linkedOf(data)) return {};
+  // A named computer before the unnamed earlier path, so the notice can say where.
+  const others = Object.entries(pathsOf(r)).filter(([m]) => m !== machineName()).sort(([a], [b]) => Number(a === UNKNOWN_MACHINE) - Number(b === UNKNOWN_MACHINE));
+  const [machine, path] = others.find(([, p]) => p === r.localPath) ?? others[0] ?? ['', String(r.localPath)];
+  return { linkElsewhere: { path, machine: machine === UNKNOWN_MACHINE ? '' : machine } };
+}
+
+// The repositories[] after linking `folder` on this computer: the other computers' paths stay.
+export function withLinkedFolder(repos: Record<string, unknown>[], folder: string): Record<string, unknown>[] {
+  const machine = machineName();
+  const current = repos.find((r) => r.linkedFolder === true);
+  for (const r of repos) delete r.linkedFolder;
+  // The folder linked on another computer is the same one, chosen here: its entry gets this computer's path.
+  const away = current && !pathsOf(current)[machine] && !repositoryPaths(current).some((p) => existsSync(p)) ? current : undefined;
+  const same = repos.find((r) => repositoryPaths(r).includes(folder)) ?? away;
+  const entry = same ?? { name: basename(folder), purpose: 'Linked from the desktop app' };
+  if (!same) repos.unshift(entry);
+  placeHere(entry, folder);
+  delete entry.alsoLinked;
+  entry.linkedFolder = true;
+  return repos;
+}
+
+// An entry's folder on this computer is `folder`: the other computers' paths stay. A path recorded before localPaths
+// existed belongs to a computer whose name is unknown: it is kept as "other".
+function placeHere(entry: Record<string, unknown>, folder: string): void {
+  const paths = pathsOf(entry);
+  if (typeof entry.localPath === 'string' && entry.localPath && entry.localPath !== folder && !Object.values(paths).includes(entry.localPath)) paths[UNKNOWN_MACHINE] = entry.localPath;
+  Object.assign(entry, { localPath: folder, localPaths: { ...paths, [machineName()]: folder } });
+}
+
+// Every folder linked to a project, the main one first ("@folder" in the paths of a project: the AI starts there and its
+// .claude is the project's), then the others ("@<name>", repositories[] entries marked alsoLinked), shown live in the
+// tree too. here: the folder is on this computer (path is its place here); otherwise path is where it was linked.
+export const MAIN_FOLDER = '@folder';
+export interface ProjectFolder { key: string; name: string; path: string; main: boolean; here: boolean; writeBlocked: boolean; machine?: string }
+const MAX_FOLDERS = 20;
+
+export function foldersOf(data: Record<string, unknown>): ProjectFolder[] {
+  const repos = Array.isArray(data.repositories) ? (data.repositories as Record<string, unknown>[]) : [];
+  const main = linkedEntry(data);
+  const extras = repos.filter((r) => r && r !== main && r.alsoLinked === true && typeof r.localPath === 'string' && r.localPath).slice(0, MAX_FOLDERS);
+  const used = new Set([MAIN_FOLDER]);
+  const keyOf = (r: Record<string, unknown>) => {
+    const base = `@${slugify(String(r.name || basename(String(r.localPath)))) || 'pasta'}`;
+    let key = base;
+    for (let n = 2; used.has(key); n++) key = `${base}-${n}`;
+    used.add(key);
+    return key;
+  };
+  return [...(main ? [main] : []), ...extras].map((r, i) => {
+    const own = pathsOf(r)[machineName()];
+    const here = own ?? repositoryPaths(r).find((p) => existsSync(p));
+    const away = here ? undefined : Object.entries(pathsOf(r)).filter(([m]) => m !== machineName() && m !== UNKNOWN_MACHINE)[0];
+    return {
+      key: i === 0 && main ? MAIN_FOLDER : keyOf(r), name: String(r.name || basename(String(r.localPath))), main: i === 0 && !!main,
+      here: !!here, path: here ?? away?.[1] ?? String(r.localPath), writeBlocked: r.writeAllowed === false, ...(away ? { machine: away[0] } : {}),
+    };
+  });
+}
+
+export function linkedFolders(project: string, root = ROOT): ProjectFolder[] {
+  try { return foldersOf(readJson(join(projectsDir(root), project, 'project.json')) as Record<string, unknown>); } catch { return []; }
+}
+
+// Another folder linked beside the main one (the first one linked is the main one). Linking one already listed
+// makes it shown again; a folder linked on another computer and chosen here gets this computer's path.
+export function withExtraFolder(repos: Record<string, unknown>[], folder: string, key?: string): Record<string, unknown>[] {
+  const target = key ? entryOf(repos, key) : undefined;
+  const entry = target ?? repos.find((r) => repositoryPaths(r).includes(folder));
+  if (entry?.linkedFolder === true && !target) throw new Error('This folder is already the main folder of the project.');
+  if (!entry && repos.filter((r) => r.alsoLinked === true).length >= MAX_FOLDERS) throw new Error(`A project takes up to ${MAX_FOLDERS + 1} folders.`);
+  const made = entry ?? { name: basename(folder), purpose: 'Linked from the desktop app' };
+  if (!entry) repos.push(made);
+  placeHere(made, folder);
+  if (made.linkedFolder !== true) made.alsoLinked = true;
+  return repos;
+}
+
+// A linked folder no longer shown (its entry stays in repositories[], so what the project knows about it stays).
+// The main one: the next folder, if any, becomes the main one.
+export function withoutFolder(repos: Record<string, unknown>[], key: string): Record<string, unknown>[] {
+  const entry = entryOf(repos, key);
+  if (!entry) throw new Error('This folder is not linked to the project.');
+  const wasMain = entry.linkedFolder === true;
+  delete entry.linkedFolder;
+  delete entry.alsoLinked;
+  if (wasMain) { const next = repos.find((r) => r.alsoLinked === true); if (next) { delete next.alsoLinked; next.linkedFolder = true; } }
+  return repos;
+}
+
+// The folder becomes the main one; the main one becomes one of the others.
+export function withMainFolder(repos: Record<string, unknown>[], key: string): Record<string, unknown>[] {
+  const entry = entryOf(repos, key);
+  if (!entry) throw new Error('This folder is not linked to the project.');
+  if (entry.linkedFolder === true) return repos;
+  const main = repos.find((r) => r.linkedFolder === true);
+  if (main) { delete main.linkedFolder; main.alsoLinked = true; }
+  delete entry.alsoLinked;
+  entry.linkedFolder = true;
+  return repos;
+}
+
+// The repositories[] entry behind a folder's key.
+function entryOf(repos: Record<string, unknown>[], key: string): Record<string, unknown> | undefined {
+  const folders = foldersOf({ repositories: repos });
+  const main = repos.find((r) => r.linkedFolder === true && typeof r.localPath === 'string' && r.localPath);
+  const extras = repos.filter((r) => r !== main && r.alsoLinked === true && typeof r.localPath === 'string' && r.localPath);
+  const ordered = [...(main ? [main] : []), ...extras];
+  const at = folders.findIndex((f) => f.key === key);
+  return at >= 0 ? ordered[at] : undefined;
 }
 
 export function linkedFolder(project: string, root = ROOT): LinkedFolder | null {
@@ -618,6 +758,9 @@ function promptHead(project: string, workspace: string, repository: string): str
       + ` paths recorded inside state.json and project files keep the workspace/... form. Run the npm helper commands with the environment variable QA_WORKSPACE=${workspace}.`);
   }
   if (repository) parts.push(`Linked folder (the system's repository): ${repository}.`);
+  // The other folders linked beside it: the person's code to read and build on (the main one is where the AI starts).
+  const others = project ? linkedFolders(project).filter((f) => !f.main && f.here) : [];
+  if (others.length) parts.push(`Other linked folders: ${others.map((f) => `${f.name} (${f.path})`).join('; ')}.`);
   parts.push('Look in context/ first: it prevails when it disagrees with another folder. Then prefer inbox/, notes/, runs/ and temporary/. Other folders of this project, and a file the person points to, stay available.');
   return parts;
 }

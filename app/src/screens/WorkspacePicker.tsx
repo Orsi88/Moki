@@ -22,6 +22,9 @@ export function WorkspacePicker({ version, onOpen }: Props) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [location, setLocation] = useState<string | null>(null); // null: inside the Moki folder
+  // "In Google Drive": a workspace other computers open from their own Drive folder (desktop/workspaces.ts).
+  const [where, setWhere] = useState<'local' | 'drive'>('local');
+  const [drive, setDrive] = useState<{ parent: string | null; mode: 'mirror' | 'stream' | null; drive: string | null } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [managing, setManaging] = useState(false);
   const [listingAll, setListingAll] = useState(false);
@@ -39,8 +42,12 @@ export function WorkspacePicker({ version, onOpen }: Props) {
     try { const w = await fn(); if (w) { recordWorkspaceUse(w.id); onOpen(w); } } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };
 
-  const create = (e: FormEvent) => { e.preventDefault(); void run(() => api.createWorkspace(name, location)); };
-  const closeCreate = () => { setCreating(false); setName(''); setLocation(null); setError(''); };
+  const create = (e: FormEvent) => { e.preventDefault(); void run(() => (where === 'drive' ? api.createWorkspaceInDrive(name) : api.createWorkspace(name, location))); };
+  const closeCreate = () => { setCreating(false); setName(''); setLocation(null); setWhere('local'); setError(''); };
+  const chooseWhere = (next: 'local' | 'drive') => {
+    setWhere(next);
+    if (next === 'drive') api.driveLocation().then(setDrive).catch((e) => setError(message(e)));
+  };
   const rename = async (e: FormEvent) => {
     e.preventDefault();
     if (!renaming) return;
@@ -75,19 +82,28 @@ export function WorkspacePicker({ version, onOpen }: Props) {
             <strong>{t('Workspace name')}</strong>
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('e.g. Client X')} maxLength={60} onKeyDown={(e) => { if (e.key === 'Escape') closeCreate(); }} />
           </label>
-          <div className="field">
+          <div className="field" role="radiogroup" aria-label={t('Where')}>
             <span className="label">{t('Where')}</span>
-            <span className="row-actions workspace-location">
-              <code className="small">{location ?? t('In the Moki folder (workspaces/)')}</code>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={pickLocation} disabled={busy}>{t('Change…')}</button>
-              {location && <button type="button" className="icon-btn" onClick={() => setLocation(null)} title={t('Back to the Moki folder')}><IconX size={14} /></button>}
-            </span>
+            <label className="workspace-where"><input type="radio" name="workspace-where" checked={where === 'local'} onChange={() => chooseWhere('local')} /> {t('On this computer')}</label>
+            {where === 'local' && (
+              <span className="row-actions workspace-location">
+                <code className="small">{location ?? t('In the Moki folder (workspaces/)')}</code>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={pickLocation} disabled={busy}>{t('Change…')}</button>
+                {location && <button type="button" className="icon-btn" onClick={() => setLocation(null)} title={t('Back to the Moki folder')}><IconX size={14} /></button>}
+              </span>
+            )}
+            <label className="workspace-where"><input type="radio" name="workspace-where" checked={where === 'drive'} onChange={() => chooseWhere('drive')} /> {t('In Google Drive (to use it on other computers)')}</label>
+            {where === 'drive' && drive && (drive.parent
+              ? <p className="small muted">{t('It goes to {folder}. On another computer with Google Drive, open that folder as a workspace.', { folder: drive.parent })}</p>
+              : <p className="error small">{drive.mode === 'stream'
+                ? t('Google Drive is set to stream files ({folder}): in its settings, choose "Mirror files", so Moki and the AIs see every file.', { folder: drive.drive ?? '' })
+                : t('Google Drive for desktop was not found on this computer. Install it and sign in, or create the workspace on this computer and choose a synced folder with Change….')}</p>)}
           </div>
           {error && <p className="error small">{error}</p>}
         </div>
         <footer className="modal-foot">
           <button type="button" className="btn btn-ghost" onClick={closeCreate} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" className="btn" disabled={busy || !name.trim()}>{busy ? t('Creating…') : t('Create workspace')}</button>
+          <button type="submit" className="btn" disabled={busy || !name.trim() || (where === 'drive' && !drive?.parent)}>{busy ? t('Creating…') : t('Create workspace')}</button>
         </footer>
     </Modal>
   );
