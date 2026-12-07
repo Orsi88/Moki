@@ -2717,5 +2717,19 @@
   "Audio: open the file to play it": "Áudio: abra o arquivo para reproduzir",
   "Presentation too large to preview.": "Apresentação grande demais para visualizar.",
   "Password-protected presentation: open it in your program.": "Apresentação protegida por senha: abra no seu programa.",
-  "Page too large to preview.": "Página grande demais para visualizar."
+  "Page too large to preview.": "Página grande demais para visualizar.",
+  "Pen": "Lápis",
+  "Line": "Linha",
+  "Rectangle": "Retângulo",
+  "Ellipse": "Elipse",
+  "Eraser: click a drawing to remove it": "Borracha: clique num desenho para apagá-lo",
+  "Thin": "Fino",
+  "Thick": "Grosso",
+  "Clear what is not saved": "Limpar o que não foi salvo",
+  "Close drawing": "Fechar desenho",
+  "Discard what you drew and not save it?": "Descartar o que você desenhou sem salvar?",
+  "Draw": "Desenhar",
+  "Scribble on the pages: pen, marker, lines, arrows, shapes and texts": "Rabiscar nas páginas: lápis, marca-texto, linhas, setas, formas e textos",
+  "Highlighter": "Marca-texto",
+  "Undo (Ctrl+Z)": "Desfazer (Ctrl+Z)"
 }

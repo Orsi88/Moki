@@ -16,6 +16,7 @@ import { colorName } from './CommentColors';
 import { confirmDialog } from '../dialogs';
 import type { LinkJump } from '../internal-links';
 import { useAnchorJump } from './useInternalLinks';
+import { PdfDraw } from './PdfDraw';
 
 // pdf.js and its worker load when the first PDF tab is shown (lazy-module.ts).
 const pdfPages = lazyHeavy(() => import('./PdfPages'));
@@ -136,6 +137,7 @@ export function PdfDoc({ project, path, url, renew, native, onSaved, jump, onMis
   const [markerMenu, setMarkerMenu] = useState<string | null>(null);
   // "Mark an area": a rectangle dragged on a page becomes a highlight of that size (PdfCraft highlights take any quad).
   const [areaMode, setAreaMode] = useState(false);
+  const [drawMode, setDrawMode] = useState(false); // "Draw": pen, shapes and texts over the pages (PdfDraw)
   const [marking, setMarking] = useState<{ left: number; top: number; area?: boolean } | null>(null); // right-click on a selection, or an area just dragged
   const [areaDrag, setAreaDrag] = useState<{ page: HTMLElement; x0: number; y0: number; x1: number; y1: number } | null>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -553,9 +555,15 @@ export function PdfDoc({ project, path, url, renew, native, onSaved, jump, onMis
               </div>
             )}
             {view === 'pages' && (
-              <button type="button" className={`btn btn-ghost btn-sm pdf-area-toggle${areaMode ? ' on' : ''}`} aria-pressed={areaMode} disabled={off}
-                title={t('Drag a rectangle on a page to mark or comment on that area')} onClick={() => { setAreaMode(!areaMode); setComposer(null); }}>
-                <IconFitScreen size={14} /> {t('Mark an area')}
+              <button type="button" className={`icon-btn pdf-draw-toggle${drawMode ? ' on' : ''}`} aria-pressed={drawMode} disabled={off}
+                title={t('Scribble on the pages: pen, marker, lines, arrows, shapes and texts')} aria-label={t('Draw')} onClick={() => { setDrawMode(!drawMode); setAreaMode(false); setComposer(null); }}>
+                <IconEdit size={16} />
+              </button>
+            )}
+            {view === 'pages' && (
+              <button aria-label={t('Mark an area')} type="button" className={`btn btn-ghost btn-sm pdf-area-toggle${areaMode ? ' on' : ''}`} aria-pressed={areaMode} disabled={off}
+                title={t('Drag a rectangle on a page to mark or comment on that area')} onClick={() => { setAreaMode(!areaMode); setDrawMode(false); setComposer(null); }}>
+                <IconFitScreen size={16} />
               </button>
             )}
             {view === 'pages' && (
@@ -595,6 +603,8 @@ export function PdfDoc({ project, path, url, renew, native, onSaved, jump, onMis
             onContextMenu={(e) => { if (!composer || !available || tab !== 'comment') return; e.preventDefault(); setMarking({ left: e.clientX, top: e.clientY }); }}>
             {marking && <MarkerContextMenu markers={markers} left={marking.left} top={marking.top} onPick={markWith} onClose={() => setMarking(null)}
               onComment={marking.area ? () => { /* the comment box under the area stays open */ } : undefined} />}
+            {drawMode && view === 'pages' && <PdfDraw stage={stage.current} px={zoom * CSS_UNITS} comments={comments} busy={busy}
+              onSave={(shapes) => apply({ op: 'draw', shapes })} onErase={(id) => { void apply({ op: 'delete', id }); }} onClose={() => setDrawMode(false)} />}
             {areaDrag && stage.current && (() => { const o = stage.current.getBoundingClientRect(); return <span className="pdf-area-draft" aria-hidden="true"
               style={{ left: Math.min(areaDrag.x0, areaDrag.x1) - o.left, top: Math.min(areaDrag.y0, areaDrag.y1) - o.top, width: Math.abs(areaDrag.x1 - areaDrag.x0), height: Math.abs(areaDrag.y1 - areaDrag.y0) }} />; })()}
             {Pages ? <Pages url={url} renew={renew} zoom={zoom} onSelection={tab === 'comment' && available ? onSelection : () => {}} onError={toNative} onLoad={onLoad} onDoc={onDoc}

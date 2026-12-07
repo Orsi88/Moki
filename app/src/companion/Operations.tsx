@@ -239,7 +239,7 @@ export function OperationRunScreen({ runId, tick, onBack, notify }: { runId: str
 
       {!over && (
         <div className="mk-actions mk-run-tools">
-          {v?.status === 'running' && v.live && <button type="button" className="btn btn-ghost" onClick={() => { void act('showTerminal'); }}><IconTerminal size={14} /> {t('Show its terminal')}</button>}
+          {v?.status === 'running' && v.live && <button title={t('Show its terminal')} aria-label={t('Show its terminal')} type="button" className="icon-btn" onClick={() => { void act('showTerminal'); }}><IconTerminal size={16} /></button>}
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => { void act('pauseOperation', !run.paused); }}>{run.paused ? t('Resume') : t('Pause')}</button>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => { if (window.confirm(t('Cancel this operation? The step running now is stopped.'))) void act('cancelOperation'); }}>{t('Cancel the operation')}</button>
         </div>

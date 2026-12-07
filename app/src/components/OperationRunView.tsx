@@ -116,7 +116,7 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
                   onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void sendAnswer(); } }} />
                 <div className="row-actions">
                   <button type="submit" className="btn btn-sm" disabled={busy || !reply.trim()}>{v.live ? t('Send answer') : t('Answer and resume')}</button>
-                  {v.live && v.terminal && hasTerminal(v.terminal) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onTerminal({ id: v.terminal as string, title: label(step?.ai ?? '') })}><IconTerminal size={13} /> {t('Show its terminal')}</button>}
+                  {v.live && v.terminal && hasTerminal(v.terminal) && <button title={t('Show its terminal')} aria-label={t('Show its terminal')} type="button" className="icon-btn" onClick={() => onTerminal({ id: v.terminal as string, title: label(step?.ai ?? '') })}><IconTerminal size={16} /></button>}
                   {!v.live && <button type="button" className="link small" disabled={busy} onClick={() => reopen(v)}>{t('Reopen without answering')}</button>}
                 </div>
               </form>
@@ -130,7 +130,7 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
         {isLast && v.status === 'running' && (
           <p className="small muted">
             {v.missing?.length ? t('Still to deliver: {files}', { files: v.missing.join(', ') }) : t('Its files are there; it ends when it writes its summary.')}
-            {!v.question && v.live && v.terminal && hasTerminal(v.terminal) && <> <button type="button" className="link" onClick={() => onTerminal({ id: v.terminal as string, title: label(step?.ai ?? '') })}><IconTerminal size={13} /> {t('Show its terminal')}</button></>}
+            {!v.question && v.live && v.terminal && hasTerminal(v.terminal) && <> <button title={t('Show its terminal')} aria-label={t('Show its terminal')} type="button" className="icon-btn" onClick={() => onTerminal({ id: v.terminal as string, title: label(step?.ai ?? '') })}><IconTerminal size={16} /></button></>}
           </p>
         )}
         {v.status === 'failed' && (

@@ -101,7 +101,11 @@ export type PdfChange =
   | { op: 'delete-pages'; pages: number[] }
   | { op: 'move-page'; page: number; to: number }
   | { op: 'insert-blank'; at: number }
-  | { op: 'set-info'; title: string; author: string };
+  | { op: 'set-info'; title: string; author: string }
+  | { op: 'draw'; shapes: PdfShape[] };
+// A drawing on a page (desktop/pdfcraft.ts): points from the page's top-left as displayed, in PDF points.
+export type PdfDrawKind = 'pen' | 'marker' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'text';
+export interface PdfShape { kind: PdfDrawKind; page: number; points: number[][]; color: string; width: 1 | 2 | 3; text?: string }
 export interface CraftOption { file: string; size: number; url: string }
 export interface CraftDownloadInfo { id: string; label: string; tag: string; page: string; options: CraftOption[] } // options[0] is the recommended file
 export interface InboxFile { name: string; size: number; modified: string }

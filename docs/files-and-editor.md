@@ -41,6 +41,7 @@ PDFs open with selectable text. You can:
 
 - **highlight and comment** a selection, reply to comments, and change their color;
 - **edit pages** — rotate, move, insert, delete — and the title and author;
+- **Draw** on the pages — pen, highlighter, line, arrow, rectangle, ellipse and text, in seven colors and three widths. **Ctrl+Z** takes back the last stroke; **Save drawing** writes them into the PDF as standard annotations, so Acrobat, browsers and phones show them too. Each drawing is listed with the comments; the eraser, or deleting it there, removes it;
 - select text and **Create a note from here**: a note in the project with the quote and where it came from.
 
 A file from the inbox, and any page edit, is saved as an `-edited.pdf` copy, so the original stays as it was.
