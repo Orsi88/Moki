@@ -54,7 +54,8 @@ th { background: ${s.table.header}; color: ${s.table.headerText}; text-align: le
 th, td { border: 1px solid ${s.table.border}; padding: 4px 6px; vertical-align: top; }
 tr { page-break-inside: avoid; }
 code { background: #f2f2f2; padding: 0 3px; }
-blockquote { border-left: 3px solid ${s.accent}; margin: 6pt 0; padding: 2pt 8pt; color: #333; }
+blockquote { border-left: 3px solid ${s.accent}; border-radius: 0 6pt 6pt 0; background: #f5f5f4; margin: 6pt 0; padding: 6pt 10pt; break-inside: avoid; }
+blockquote > :last-child { margin-bottom: 0; }
 img.diagram { display: block; max-width: 100%; height: auto; margin: 8pt 0; }
 .md-kpis { display: flex; flex-wrap: wrap; gap: 6pt; margin: 6pt 0 8pt; page-break-inside: avoid; }
 .md-kpi { flex: 1 1 110pt; display: flex; flex-direction: column; padding: 5pt 8pt; border: 1px solid ${s.table.border}; border-radius: 5pt; }

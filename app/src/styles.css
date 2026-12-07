@@ -649,7 +649,11 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .drawing-editor-canvas { flex: 1; min-height: 0; height: 100%; }
 .drawing-editor-canvas .excalidraw,
 .drawing-editor-canvas .excalidraw-container { height: 100%; width: 100%; }
-.markdown blockquote { margin: 0 0 0.9em; padding: 2px 14px; border-left: 3px solid var(--accent); color: var(--muted); }
+/* A quote reads as a callout ("> **Note:** …") wherever Markdown shows: the chat, the reading view, the formatted editor. */
+.markdown blockquote, .chat-markdown blockquote, .tiptap-wrap .ProseMirror blockquote {
+  margin: 0 0 1em; padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--bg-2); color: inherit;
+}
+.markdown blockquote > :last-child, .chat-markdown blockquote > :last-child, .tiptap-wrap .ProseMirror blockquote > :last-child { margin-bottom: 0; }
 .markdown table { border-collapse: collapse; margin: 0 0 1em; display: block; overflow-x: auto; }
 .markdown th, .markdown td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
 .markdown th { background: var(--bg-2); }

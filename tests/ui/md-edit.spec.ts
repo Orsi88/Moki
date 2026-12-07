@@ -19,6 +19,10 @@ const REPORT = [
   '[^1]: Fonte da nota.', '',
 ].join('\n');
 
+// A callout and a ```chart block, as the chat shows them, in a file.
+const CHART = '{"type":"bar","title":"Bugs por módulo","labels":["Login","Carrinho"],"series":[{"name":"Abertos","values":[3,4]}]}';
+const BLOCKS = ['# Blocos', '', '> **Aviso:** leia antes de publicar.', '', '```chart', CHART, '```', '', 'Texto final.', ''].join('\n');
+
 let app: ElectronApplication;
 let page: Page;
 let root = '';
@@ -38,6 +42,7 @@ test.beforeAll(async () => {
   const data = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
   writeFileSync(file, `${JSON.stringify({ ...data, project: 'acme', name: 'Acme Library' }, null, 2)}\n`);
   writeFileSync(join(project, 'inbox', 'report.md'), REPORT);
+  writeFileSync(join(project, 'inbox', 'blocks.md'), BLOCKS);
   writeFileSync(join(project, 'inbox', 'format.md'), ['# Formato', '', 'Uma frase simples aqui.', '', 'Outra linha comum.', ''].join('\n'));
   writeFileSync(join(project, 'inbox', 'large.md'), `# Grande\n\n${'Linha de log com bastante texto para ocupar espaço.\n'.repeat(22_000)}`);
 
@@ -177,4 +182,20 @@ test('selected text is formatted from the selection bubble, next to Comment', as
   await dragOver('linha comum');
   await formats.getByRole('button', { name: 'Itálico' }).click();
   await expect.poll(() => onDisk('format.md'), { timeout: 10_000 }).toContain('Outra *linha comum*.');
+});
+
+test('a callout reads as a panel and a chart block is drawn in the formatted editor; the file keeps both as written', async () => {
+  await page.locator('.tree-row[title="inbox/blocks.md"]').click();
+  const visual = page.locator('.tiptap-body');
+  const callout = visual.locator('blockquote');
+  await expect(callout).toContainText('leia antes de publicar');
+  // The same panel as in the chat: a background, not just a bar beside plain text.
+  expect(await callout.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  const card = visual.locator('.card-fence[data-card="chart"]');
+  await expect(card.locator('figure.chat-chart svg')).toBeVisible();
+  await expect(card.locator('figcaption')).toHaveText('Bugs por módulo');
+  await visual.getByText('Texto final.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Editado.');
+  await expect.poll(() => onDisk('blocks.md'), { timeout: 10_000 }).toBe(BLOCKS.replace('Texto final.', 'Texto final. Editado.'));
 });
