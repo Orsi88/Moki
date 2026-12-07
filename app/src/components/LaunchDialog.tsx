@@ -298,8 +298,8 @@ export function LaunchDialog({ project, tools, preset, onClose, onTerminal, onPr
                 </ul>
               )}
               <div className="row-actions">
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void api.openFolder(project.id, 'inbox'); }}><IconFolder size={15} /> {t('Open inbox folder')}</button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={load}><IconRefresh size={15} /> {t('Refresh')}</button>
+                <button title={t('Open inbox folder')} aria-label={t('Open inbox folder')} type="button" className="icon-btn" onClick={() => { void api.openFolder(project.id, 'inbox'); }}><IconFolder size={16} /></button>
+                <button title={t('Refresh')} aria-label={t('Refresh')} type="button" className="icon-btn" onClick={load}><IconRefresh size={16} /></button>
               </div>
             </>
           )}

@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, degrees } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, StandardFonts, degrees, type PDFFont } from 'pdf-lib';
 import { getDocument, type PDFPageProxy, type PageViewport } from './pdfjs.ts';
 import type { PdfRunner, PdfStep } from './pdfcraft.ts';
 
@@ -173,11 +173,95 @@ async function highlight(o: Open, a: Record<string, unknown>, id: string): Promi
   pages[n - 1].node.addAnnot(ctx.register(annot));
 }
 
+// A drawing ("Draw" in the PDF view) as a standard annotation with its appearance, so every viewer draws it:
+// pen and marker → Ink, line and arrow → Line, rect → Square, ellipse → Circle, text → FreeText. The appearance is
+// written in the page's own coordinates (BBox = Rect, no matrix), from the points converted like a highlight's.
+const STROKE = { 1: 1.5, 2: 3, 3: 6 } as const;
+const TEXT_SIZE = { 1: 12, 2: 16, 3: 22 } as const;
+const KAPPA = 0.5523;
+const f = (v: number) => String(round(v));
+
+async function drawing(o: Open, a: Record<string, unknown>, id: string, font: () => Promise<PDFFont>): Promise<void> {
+  const n = Number(a.page);
+  const pages = o.doc.getPages();
+  if (!Number.isInteger(n) || n < 1 || n > pages.length) throw new Error('Invalid page.');
+  const kind = String(a.kind);
+  const width = (STROKE as Record<number, number>)[Number(a.width)] ?? STROKE[2];
+  const rgb = COLORS[String(a.color)] ?? COLORS.red;
+  const pts: [number, number][] = [];
+  for (const p of a.points as number[][]) pts.push(await o.toUser(n, p[0], p[1]));
+  const ctx = o.doc.context;
+  const stroke = kind === 'marker' ? width * 4 : width;
+  let body = '';
+  let extra: Record<string, unknown> = {};
+  let subtype = '';
+  let pad = stroke + 2;
+  let box: number[] | undefined;
+  const resources = ctx.obj({});
+  if (kind === 'pen' || kind === 'marker') {
+    subtype = 'Ink';
+    body = `${pts.map(([x, y], i) => `${f(x)} ${f(y)} ${i ? 'l' : 'm'}`).join(' ')} S`;
+    extra = { InkList: [pts.flat().map(round)] };
+    if (kind === 'marker') { resources.set(PDFName.of('ExtGState'), ctx.obj({ GS0: ctx.obj({ Type: 'ExtGState', BM: 'Multiply', CA: 0.4 }) })); body = `/GS0 gs ${body}`; extra.CA = 0.4; }
+  } else if (kind === 'line' || kind === 'arrow') {
+    subtype = 'Line';
+    const [[x1, y1], [x2, y2]] = pts;
+    body = `${f(x1)} ${f(y1)} m ${f(x2)} ${f(y2)} l S`;
+    extra = { L: [x1, y1, x2, y2].map(round), LE: [PDFName.of('None'), PDFName.of(kind === 'arrow' ? 'OpenArrow' : 'None')] };
+    if (kind === 'arrow') {
+      // Two strokes back from the end, 25° either side of the line.
+      const len = stroke * 3 + 8, angle = Math.atan2(y2 - y1, x2 - x1);
+      const wing = (s: number) => [x2 - len * Math.cos(angle + s), y2 - len * Math.sin(angle + s)];
+      const [ax, ay] = wing(0.44), [bx, by] = wing(-0.44);
+      body += ` ${f(ax)} ${f(ay)} m ${f(x2)} ${f(y2)} l ${f(bx)} ${f(by)} l S`;
+      pad += len;
+    }
+  } else if (kind === 'rect' || kind === 'ellipse') {
+    subtype = kind === 'rect' ? 'Square' : 'Circle';
+    const [[ax, ay], [bx, by]] = pts;
+    const [x0, y0, x1, y1] = [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
+    if (kind === 'rect') body = `${f(x0)} ${f(y0)} ${f(x1 - x0)} ${f(y1 - y0)} re S`;
+    else {
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2, kx = rx * KAPPA, ky = ry * KAPPA;
+      body = [`${f(cx + rx)} ${f(cy)} m`,
+        `${f(cx + rx)} ${f(cy + ky)} ${f(cx + kx)} ${f(cy + ry)} ${f(cx)} ${f(cy + ry)} c`, `${f(cx - kx)} ${f(cy + ry)} ${f(cx - rx)} ${f(cy + ky)} ${f(cx - rx)} ${f(cy)} c`,
+        `${f(cx - rx)} ${f(cy - ky)} ${f(cx - kx)} ${f(cy - ry)} ${f(cx)} ${f(cy - ry)} c`, `${f(cx + kx)} ${f(cy - ry)} ${f(cx + rx)} ${f(cy - ky)} ${f(cx + rx)} ${f(cy)} c`, 'S'].join(' ');
+    }
+  } else if (kind === 'text') {
+    subtype = 'FreeText';
+    const helv = await font();
+    const size = (TEXT_SIZE as Record<number, number>)[Number(a.width)] ?? TEXT_SIZE[2];
+    // Helvetica takes the Latin-1 letters (ç, ã, é...); anything else is written as "?".
+    const lines = String(a.text ?? '').split(/\r?\n/).map((l) => [...l].map((c) => { try { helv.encodeText(c); return c; } catch { return '?'; } }).join(''));
+    const [x, top] = pts[0];
+    const wide = Math.max(...lines.map((l) => helv.widthOfTextAtSize(l, size)), size);
+    const lead = size * 1.2;
+    box = [x - 2, top - lead * lines.length - 2, x + wide + 2, top + 2];
+    resources.set(PDFName.of('Font'), ctx.obj({ F1: helv.ref }));
+    body = `BT /F1 ${size} Tf ${rgb.join(' ')} rg ${lines.map((l, i) => `1 0 0 1 ${f(x)} ${f(top - lead * (i + 1) + size * 0.22)} Tm ${helv.encodeText(l).toString()} Tj`).join(' ')} ET`;
+    extra = { DA: PDFString.of(`/Helv ${size} Tf ${rgb.join(' ')} rg`), Contents: PDFHexString.fromText(String(a.text ?? '')) };
+    pad = 0;
+  } else throw new Error('Invalid drawing.');
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  box ??= [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
+  const rect = box.map(round);
+  const draw = subtype === 'FreeText' ? body : `${rgb.join(' ')} RG ${f(stroke)} w 1 J 1 j ${body}`;
+  const ap = ctx.stream(draw, { Type: 'XObject', Subtype: 'Form', BBox: rect, Resources: resources });
+  const annot = ctx.obj({
+    Type: 'Annot', Subtype: subtype, Rect: rect, C: rgb, F: 4, BS: { W: subtype === 'FreeText' ? 0 : stroke },
+    NM: PDFString.of(id), T: PDFHexString.fromText(String(a.author ?? '')), M: PDFString.fromDate(new Date()),
+    ...extra, AP: { N: ctx.register(ap) },
+  });
+  pages[n - 1].node.addAnnot(ctx.register(annot));
+}
+
 async function run(steps: PdfStep[], root: string): Promise<unknown[]> {
   let o: Open | null = null;
   let next = Date.now();
   const id = () => `moki-${(next++).toString(36)}`;
   const out: unknown[] = [];
+  let helv: PDFFont | null = null; // embedded once per save, only when a text is written
+  const font = async () => (helv ??= await o!.doc.embedFont(StandardFonts.Helvetica));
   for (const { tool, args: a } of steps) {
     if (tool === 'doc_open') {
       const file = isAbsolute(String(a.path)) ? String(a.path) : join(root, String(a.path));
@@ -195,6 +279,7 @@ async function run(steps: PdfStep[], root: string): Promise<unknown[]> {
     const pages = o.doc.getPages();
     switch (tool) {
       case 'comment_add': await highlight(o, a, id()); break;
+      case 'draw_add': await drawing(o, a, id(), font); break;
       case 'comment_reply': {
         const parent = find(o, a.id);
         if (!parent.ref) throw new Error('This comment cannot take replies.');

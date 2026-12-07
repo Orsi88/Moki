@@ -144,8 +144,8 @@ export function HtmlPreview({ url, text, title, project, toolbar, onExternal }: 
       <option value="100%">{t('Fit to the panel')}</option><option value="768px">{t('Tablet')} · 768px</option><option value="390px">{t('Phone')} · 390px</option>
     </select>
     <span className="statusbar-spacer" />
-    {enabled && <button type="button" className={'btn btn-ghost btn-sm pdf-area-toggle' + (areaMode ? ' on' : '')} aria-pressed={areaMode} title={t('Drag a rectangle on the page to mark or comment on that area')}
-      onClick={() => { setArea(!areaMode); setComposer(null); setBubble(null); }}><IconFitScreen size={14} /> {t('Mark an area')}</button>}
+    {enabled && <button aria-label={t('Mark an area')} type="button" className={'btn btn-ghost btn-sm pdf-area-toggle' + (areaMode ? ' on' : '')} aria-pressed={areaMode} title={t('Drag a rectangle on the page to mark or comment on that area')}
+      onClick={() => { setArea(!areaMode); setComposer(null); setBubble(null); }}><IconFitScreen size={16} /></button>}
     {enabled && <button type="button" className={'btn btn-ghost btn-sm pdf-rail-toggle' + (commentsOn ? ' on' : '')} title={t('Comments')} aria-label={t('Comments') + ' (' + comments.length + ')'} aria-pressed={commentsOn} onClick={() => setCommentsOn((value) => !value)}><IconChat size={16} />{comments.length > 0 && <span className="pdf-rail-count">{comments.length}</span>}</button>}
     <button type="button" className="icon-btn" title={t('Reload preview')} aria-label={t('Reload preview')} onClick={() => setRevision((n) => n + 1)}><IconRefresh size={16} /></button>
     <button type="button" className="icon-btn" title={t('Open in browser')} aria-label={t('Open in browser')} onClick={onExternal}><IconExternal size={16} /></button>

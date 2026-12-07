@@ -686,6 +686,13 @@ test('PDF changes from the UI are checked', () => {
     { op: 'move-page', page: 1, to: 0 }, { op: 'insert-blank', at: 1.5 }, { op: 'set-info', title: 1, author: '' }, { op: 'set-info', title: 'x'.repeat(1001), author: '' },
   ]) assert.throws(() => parsePdfChange(bad), Error, JSON.stringify(bad));
   assert.deepEqual(parsePdfChange({ op: 'rotate-pages', pages: [3, 1], degrees: 270 }), { op: 'rotate-pages', pages: [3, 1], degrees: 270 });
+  // A drawing: known kinds, the right number of points, colour and width kept to the palette, text for a text.
+  assert.deepEqual(parsePdfChange({ op: 'draw', shapes: [{ kind: 'arrow', page: 2, points: [[1, 2], [3, 4]], color: 'teal', width: 9, extra: 1 }] }),
+    { op: 'draw', shapes: [{ kind: 'arrow', page: 2, points: [[1, 2], [3, 4]], color: 'red', width: 2 }] });
+  for (const bad of [{ op: 'draw', shapes: [] }, { op: 'draw', shapes: Array(201).fill({ kind: 'pen', page: 1, points: [[0, 0], [1, 1]] }) },
+    { op: 'draw', shapes: [{ kind: 'spray', page: 1, points: [[0, 0], [1, 1]] }] }, { op: 'draw', shapes: [{ kind: 'line', page: 1, points: [[0, 0]] }] },
+    { op: 'draw', shapes: [{ kind: 'pen', page: 1, points: [[0, 0], [1, Number.NaN]] }] }, { op: 'draw', shapes: [{ kind: 'text', page: 1, points: [[0, 0]], text: ' ' }] },
+    { op: 'draw', shapes: [{ kind: 'pen', page: 1, points: Array(5001).fill([0, 0]) }] }]) assert.throws(() => parsePdfChange(bad), Error, JSON.stringify(bad).slice(0, 80));
   assert.deepEqual(parsePdfChange({ op: 'set-info', title: '', author: 'Ana' }), { op: 'set-info', title: '', author: 'Ana' });
   assert.deepEqual(toComments({ comments: [{ id: 'c', page: 2, type: 'highlight', author: 'ana', contents: 'x', color: '#ff0', rect: [10, 20, 110, 32], extra: 1, replies: [{ id: 'r', page: 2, contents: 'ok', rect: [1, 'x'] }] }, { no: 'id' }] }),
     [{ id: 'c', page: 2, type: 'highlight', author: 'ana', contents: 'x', color: '#ff0', rect: [10, 20, 110, 32], replies: [{ id: 'r', page: 2, type: '', author: null, contents: 'ok', color: null, rect: null, replies: [] }] }]);

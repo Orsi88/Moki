@@ -2790,5 +2790,18 @@
   "Equation": "Equação",
   "Data chart": "Gráfico de dados",
   "running": "rodando",
-  "An AI is still working here": "Uma IA ainda está trabalhando aqui"
+  "An AI is still working here": "Uma IA ainda está trabalhando aqui",
+  "Pen": "Lápis",
+  "Line": "Linha",
+  "Rectangle": "Retângulo",
+  "Ellipse": "Elipse",
+  "Eraser: click a drawing to remove it": "Borracha: clique num desenho para apagá-lo",
+  "Thin": "Fino",
+  "Thick": "Grosso",
+  "Clear what is not saved": "Limpar o que não foi salvo",
+  "Close drawing": "Fechar desenho",
+  "Discard what you drew and not save it?": "Descartar o que você desenhou sem salvar?",
+  "Draw": "Desenhar",
+  "Scribble on the pages: pen, marker, lines, arrows, shapes and texts": "Rabiscar nas páginas: lápis, marca-texto, linhas, setas, formas e textos",
+  "Highlighter": "Marca-texto"
 }

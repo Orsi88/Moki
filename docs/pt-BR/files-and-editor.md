@@ -40,7 +40,7 @@ Um link para outro arquivo do projeto — um título, um comentário, uma págin
 Os PDFs abrem com texto selecionável. Você pode:
 
 - **destacar e comentar** um trecho, responder comentários e trocar a cor deles;
-- **editar páginas** — girar, mover, inserir, apagar — e o título e o autor;
+- **Desenhar** nas páginas — lápis, marca-texto, linha, seta, retângulo, elipse e texto, em sete cores e três espessuras. **Ctrl+Z** desfaz o último traço; **Salvar desenho** grava tudo no PDF como anotações padrão, que o Acrobat, os navegadores e o celular também mostram. Cada desenho aparece na lista de comentários; a borracha, ou apagar ali, remove o desenho;
 - selecionar um texto e **Criar nota daqui**: uma nota no projeto com a citação e de onde ela veio.
 
 Um arquivo da entrada, e qualquer edição de página, é salvo como uma cópia `-edited.pdf`, para o original ficar como estava.
