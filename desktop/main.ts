@@ -6,7 +6,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { existsSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, workspaceDir } from '../scripts/lib/repo.mjs';
 import { TOOLS, isProject, isTool, projectRepository, projectSummary, projectsDir, which, type ToolKey } from '../scripts/lib/core.ts';
@@ -41,12 +41,23 @@ process.env.QA_RUN_TOOL = join(DIST, 'run-tool.mjs').replace(`app.asar${sep}`, `
 // Moki's MCP server, which the AI tools started from the app get (bundled from ide/mcp/server.ts), unpacked the same way.
 process.env.QA_MCP_SERVER = join(DIST, 'mcp.mjs').replace(`app.asar${sep}`, `app.asar.unpacked${sep}`);
 
-// A terminal that ended may have run a step of an operation: the run learns it here, even when its project is not on screen.
+// The workspace each running terminal started in: switching workspace leaves terminals running, and what they do
+// when they end (an operation step, scratch cleanup) belongs to their workspace, not to the one on screen.
+const termWorkspace = new Map<string, string>();
+const sameDir = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b));
+const inOpenWorkspace = (id: string) => sameDir(termWorkspace.get(id) ?? workspaceDir(ROOT), workspaceDir(ROOT));
+
+// A terminal that ended may have run a step of an operation: the run learns it here, even when its project or its
+// workspace is not on screen.
 const terminals = createTerminals((channel, id, payload) => win?.webContents.send(channel, id, payload), (id, project) => {
-  if (project) { try { service.operationStepExited(project, id); } catch { /* a run that is gone */ } }
+  const workspace = termWorkspace.get(id) ?? workspaceDir(ROOT);
+  termWorkspace.delete(id);
+  if (project) { try { service.operationStepExited(project, id, workspace); } catch { /* a run that is gone */ } }
   // Scratch files are not kept: the last terminal of a project takes its temporary/ (requests, pasted prints, renders)
-  // and its --mcp-config files with it; with no terminal left at all, the workspace's scratch files go too.
-  const left = terminals.list();
+  // and its --mcp-config files with it; with no terminal left at all, the workspace's scratch files go too. Only in the
+  // open workspace: another workspace's files are cleaned the next time one of its terminals ends there.
+  if (!sameDir(workspace, workspaceDir(ROOT))) return;
+  const left = terminals.list().filter((t) => inOpenWorkspace(t.id));
   try {
     if (project && !left.some((t) => t.project === project)) { void service.cleanProject(project).catch(() => { /* next time */ }); service.cleanWorkspaceScratch(project); }
     if (!left.length) service.cleanWorkspaceScratch();
@@ -122,7 +133,8 @@ const service = createService(ROOT, {
   onWorkspace: (dir) => { searchWindow?.close(); setWorkspaceEnv(ROOT, dir); },
   killTerminal: (id) => terminals.kill(id),
   startTerminal: (id, project) => { const error = terminals.start(id, 100, 30, project); terminals.detach(id); return error; },
-  runningTerminals: (project) => terminals.list().filter((term) => term.project === project).length,
+  runningTerminals: (project) => terminals.list().filter((term) => term.project === project && inOpenWorkspace(term.id)).length,
+  terminalWorkspaces: () => [...new Set(terminals.list().map((term) => termWorkspace.get(term.id) ?? workspaceDir(ROOT)))],
   terminalAlive: (id) => terminals.alive(id),
   writeTerminal: (id, data) => terminals.write(id, data),
   pasteRequest: (project, id, prompt) => terminals.pasteRequest(project, id, prompt),
@@ -433,7 +445,9 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.handle('qa:term-start', (event, id: unknown, cols: unknown, rows: unknown, project: unknown) => {
       if (!trusted(event) || typeof id !== 'string' || !isSize(cols) || !isSize(rows)) return 'Invalid terminal.';
-      return terminals.start(id, cols, rows, isProject(project, ROOT) ? project : '');
+      const error = terminals.start(id, cols, rows, isProject(project, ROOT) ? project : '');
+      if (!error && !termWorkspace.has(id)) termWorkspace.set(id, workspaceDir(ROOT));
+      return error;
     });
     ipcMain.on('qa:term-input', (event, id: unknown, data: unknown) => {
       if (trusted(event) && typeof id === 'string' && typeof data === 'string' && data.length <= 1_000_000) terminals.write(id, data);
@@ -444,7 +458,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on('qa:term-kill', (event, id: unknown) => { if (trusted(event) && typeof id === 'string') terminals.kill(id); });
     // A project opened again: the terminals still running for it, and what one printed while its tab was away.
     ipcMain.handle('qa:term-list', (event, project: unknown) => (trusted(event) && typeof project === 'string'
-      ? terminals.list().filter((x) => x.project === project).map((x) => ({ id: x.id, title: x.title, ...(x.tool ? { tool: x.tool } : {}) })) : []));
+      ? terminals.list().filter((x) => x.project === project && inOpenWorkspace(x.id)).map((x) => ({ id: x.id, title: x.title, ...(x.tool ? { tool: x.tool } : {}) })) : []));
     ipcMain.handle('qa:term-attach', (event, id: unknown) => (trusted(event) && typeof id === 'string' ? terminals.attach(id) : null));
     // Flow control: the window confirms how much output it drew (finite, >= 0, capped), or that its tab left.
     ipcMain.on('qa:term-ack', (event, id: unknown, bytes: unknown) => {

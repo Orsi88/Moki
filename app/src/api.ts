@@ -46,7 +46,8 @@ export type FolderOffer = { folder: string; name: string; project?: ProjectSumma
 export interface SearchResult { projects: ProjectSummary[]; files: FileHit[]; truncated: boolean }
 export interface ContextChoice { own: string[]; shared: { tag: Tag; sources: SharedSource[] }[] }
 // A workspace, like an Obsidian vault: a folder with its own projects, tags and settings.
-export interface WorkspaceInfo { id: string; name: string; path: string; isDefault: boolean; missing: boolean; projects: number }
+// busy: an answer is still coming or a terminal is still open there (it keeps running after switching workspace).
+export interface WorkspaceInfo { id: string; name: string; path: string; isDefault: boolean; missing: boolean; projects: number; busy?: boolean }
 // How a new project starts: with the QA context files, or blank (the AI interviews and proposes a plan).
 export type Starter = 'qa' | 'blank' | 'minimal';
 // The AI's recommendation for a blank project (plan.json), reviewed in "Set up project".

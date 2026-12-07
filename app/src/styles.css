@@ -2930,3 +2930,6 @@ span.mcp-row-main { cursor: default; }
 .slide-table { border-collapse: collapse; table-layout: fixed; font-size: 14pt; }
 .slide-table td { padding: 3.6pt 7.2pt; overflow: hidden; }
 .slide-placeholder { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 6pt; border: 1pt dashed #999; color: #666; font-size: 12pt; background: rgb(0 0 0 / 0.03); }
+
+/* A workspace where an AI still works after switching away (Home menu, Workspaces page). */
+.ws-running { color: var(--success, #16a34a); font-weight: 600; white-space: nowrap; margin-left: 6px; }

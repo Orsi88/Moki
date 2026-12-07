@@ -116,7 +116,8 @@ export interface Deps {
   probe?: (server: McpServer) => Promise<ProbeResult>; // MCP server test (tests pass a fake)
   callTool?: RunHooks['callTool']; // a routine's MCP read (tests pass a fake)
   startTerminal?: (id: string, project: string) => string; // routines start their prepared terminal even with no project view
-  runningTerminals?: (project: string) => number; // terminal tabs still running for the project (a busy project is not suspended)
+  runningTerminals?: (project: string) => number;
+  terminalWorkspaces?: () => string[]; // the workspaces with a terminal still running (any project) // terminal tabs still running for the project (a busy project is not suspended)
   chatCommand?: ChatSessionOptions['command']; // tests replace the AI with a local script
   artifactViewer?: ArtifactViewer; // Claude artifacts opened from a chat answer (desktop app only)
   chatChanged?: (project: string, id: string) => void; // a live conversation changed: the window reads it again
@@ -266,7 +267,7 @@ export function createService(root: string, deps: Deps) {
   let projectsDoneAt = 0; // when projectsScan finished (0: still running)
   // Every project path goes through the active workspace; it starts as the one opened last.
   const useWorkspace = (w: WorkspaceInfo): WorkspaceInfo => {
-    conversations.close();
+    conversations.closeIdle(); // an answer in progress goes on in its own workspace
     deps.artifactViewer?.close();
     projectsScan = null; // another workspace: a scan in flight is of the old one
     setWorkspaceDir(root, w.path);
@@ -1420,7 +1421,12 @@ export function createService(root: string, deps: Deps) {
     },
 
     // Workspaces (start screen): choose one, create one, open a folder as one.
-    workspaces: () => ({ list: listWorkspaces(root), active: activeWorkspace(root).id }),
+    // busy: something still runs there (an answer coming, a terminal open), for "running" in the workspace menus.
+    workspaces: () => {
+      const key = (p: string) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+      const running = new Set([...conversations.busyDirs().map((d) => dirname(dirname(d))), ...(deps.terminalWorkspaces?.() ?? [])].map(key));
+      return { list: listWorkspaces(root).map((w) => ({ ...w, busy: running.has(key(w.path)) })), active: activeWorkspace(root).id };
+    },
     selectWorkspace: (id: unknown) => useWorkspace(failing(() => setActiveWorkspace(root, String(id)))),
     // Where a new workspace goes: a folder chosen in the native dialog (its parent).
     chooseWorkspaceLocation: async () => {
@@ -2342,11 +2348,19 @@ export function createService(root: string, deps: Deps) {
       return failing(() => resume(dir, ''));
     },
     // A terminal tab of the project closed: the step it ran is done, or failed. True when it belonged to an open operation.
-    operationStepExited: (project: string, terminal: unknown) => {
-      projectDir(project);
-      const id = String(terminal ?? '');
-      return Boolean(id) && listRuns(project, root).filter((r) => isOperationRun(r) && !['completed', 'cancelled'].includes(r.status))
-        .some((r) => failing(() => stepExited(runDir(project, r.id), project, id)));
+    // workspace: where the terminal was started. A step that ends while another workspace is open still moves its
+    // own operation: the workspace is set only for this synchronous update, then the open one comes back.
+    operationStepExited: (project: string, terminal: unknown, workspace?: string) => {
+      const open = workspaceDir(root);
+      const away = Boolean(workspace) && resolve(String(workspace)) !== resolve(open);
+      if (away && !existsSync(String(workspace))) return false;
+      if (away) setWorkspaceDir(root, String(workspace));
+      try {
+        projectDir(project);
+        const id = String(terminal ?? '');
+        return Boolean(id) && listRuns(project, root).filter((r) => isOperationRun(r) && !['completed', 'cancelled'].includes(r.status))
+          .some((r) => failing(() => stepExited(runDir(project, r.id), project, id)));
+      } finally { if (away) setWorkspaceDir(root, open); }
     },
     cancelOperation: (project: string, runId: unknown) => {
       const { run, terminal } = failing(() => cancel(runDir(project, runId)));

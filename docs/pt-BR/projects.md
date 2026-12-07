@@ -6,7 +6,7 @@ Um **workspace** é uma pasta com seus próprios projetos, tags e configuraçõe
 
 - **Criar um workspace** — em `workspaces/<nome>/` dentro da pasta do Moki, ou numa pasta que você escolher.
 - **Abrir uma pasta como workspace** — o Moki cria uma pasta `projects/` dentro dela.
-- **Trocar** no rodapé da lista de projetos, ou voltar para a lista em *Gerenciar workspaces…*.
+- **Trocar** no rodapé da lista de projetos, ou voltar para a lista em *Gerenciar workspaces…*. O trabalho em andamento continua: uma IA que ainda está respondendo no chat, os terminais de IA e os passos de operação seguem no workspace deles, e os menus de workspace o marcam como **● rodando**. As conversas e os terminais estão lá quando você volta. Só fechar o Moki os interrompe.
 
 Os projetos de um workspace nunca enxergam outro.
 

@@ -433,6 +433,7 @@ export function Home({ offer, onOffer, newNote = 0, projects, tools, version, on
                     <li key={w.id}>
                       <button type="button" role="menuitem" disabled={w.missing} onClick={() => switchTo(w)} title={w.path}>
                         <span className="ws-menu-name">{w.name}</span>
+                        {w.busy && w.id !== workspace.id && <span className="ws-running small" title={t('An AI is still working here')}>● {t('running')}</span>}
                         {w.id === workspace.id && <IconCheck size={14} />}
                       </button>
                     </li>
