@@ -54,7 +54,8 @@ th { background: ${s.table.header}; color: ${s.table.headerText}; text-align: le
 th, td { border: 1px solid ${s.table.border}; padding: 4px 6px; vertical-align: top; }
 tr { page-break-inside: avoid; }
 code { background: #f2f2f2; padding: 0 3px; }
-blockquote { border-left: 3px solid ${s.accent}; margin: 6pt 0; padding: 2pt 8pt; color: #333; }
+blockquote { border-left: 3px solid ${s.accent}; border-radius: 0 6pt 6pt 0; background: #f5f5f4; margin: 6pt 0; padding: 6pt 10pt; break-inside: avoid; }
+blockquote > :last-child { margin-bottom: 0; }
 img.diagram { display: block; max-width: 100%; height: auto; margin: 8pt 0; }
 .math-formulas { list-style: none; margin: -4pt 0 8pt; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4pt 14pt; break-before: avoid; }
 .math-formulas li { display: flex; align-items: center; gap: 4pt; margin: 0; }

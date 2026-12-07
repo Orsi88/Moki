@@ -4,6 +4,7 @@
 // Mermaid diagrams keep their own rendering. Every text is set with textContent (never as markup).
 
 import { t } from './i18n';
+import './chat-charts.css';
 
 export { parseChart, type ChartSpec } from './chat-chart-spec';
 import { parseChart, type ChartSpec } from './chat-chart-spec';
