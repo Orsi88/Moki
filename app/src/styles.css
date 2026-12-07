@@ -2930,3 +2930,65 @@ span.mcp-row-main { cursor: default; }
 .slide-table { border-collapse: collapse; table-layout: fixed; font-size: 14pt; }
 .slide-table td { padding: 3.6pt 7.2pt; overflow: hidden; }
 .slide-placeholder { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 6pt; border: 1pt dashed #999; color: #666; font-size: 12pt; background: rgb(0 0 0 / 0.03); }
+
+/* Operations: the project's own operations, ready to start (OperationsPanel). */
+.ops-linked { margin: 0 0 10px; }
+.ops-linked ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ops-linked-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-2); }
+.ops-linked-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ops-linked-start { flex: none; }
+
+/* A run, alive (OperationRunBoard, OperationArena): the step at work glows, the arrows taken flow, a step waiting for
+   approval rings its bell, a done one pops its check, a failed one shakes once. */
+.ops-run-card { position: relative; transition: transform 0.2s, box-shadow 0.2s; }
+.ops-run-card.running { animation: ops-glow 1.6s ease-in-out infinite; }
+.ops-run-card.failed { animation: ops-shake 0.5s ease-in-out 1; }
+.ops-run-badge { margin-left: auto; font-size: 14px; line-height: 1; }
+.ops-run-badge.bell { animation: ops-ring 1.4s ease-in-out infinite; transform-origin: 50% 0; }
+.ops-run-badge.check { color: var(--ok); font-weight: 800; animation: ops-pop 0.45s cubic-bezier(.2, 1.6, .5, 1) 1; }
+.ops-arrow.taken { stroke-dasharray: 8 6; animation: ops-flow 0.9s linear infinite; }
+@keyframes ops-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 0%, transparent), 0 0 18px color-mix(in srgb, var(--accent) 35%, transparent); } }
+@keyframes ops-shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+@keyframes ops-ring { 0%, 60%, 100% { transform: rotate(0); } 10%, 30%, 50% { transform: rotate(14deg); } 20%, 40% { transform: rotate(-14deg); } }
+@keyframes ops-pop { 0% { transform: scale(0); } 100% { transform: scale(1); } }
+@keyframes ops-flow { to { stroke-dashoffset: -14; } }
+
+.ops-summary { position: relative; display: grid; gap: 6px; margin: 4px 0 12px; }
+.ops-summary-bar { height: 8px; border-radius: 99px; background: var(--bg-3); overflow: hidden; }
+.ops-summary-bar > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, var(--ok))); transition: width 0.6s ease; }
+.ops-summary.completed .ops-summary-bar > span { background: var(--ok); }
+.ops-summary-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; }
+.ops-medals { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ops-medal { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--ok) 40%, var(--border)); background: color-mix(in srgb, var(--ok) 10%, var(--bg-2)); animation: ops-pop 0.5s cubic-bezier(.2, 1.6, .5, 1) both; }
+.ops-medal-icon { font-size: 18px; }
+.ops-confetti { position: absolute; inset: -10px 0 auto; height: 160px; pointer-events: none; overflow: hidden; }
+.ops-confetti i { position: absolute; top: -10px; width: 7px; height: 11px; border-radius: 2px; background: var(--accent); animation: ops-fall 2.2s ease-in forwards; }
+.ops-confetti i:nth-child(3n) { background: var(--ok); }
+.ops-confetti i:nth-child(3n+1) { background: var(--warn); }
+@keyframes ops-fall { to { transform: translateY(170px) rotate(540deg); opacity: 0; } }
+
+.ops-arena { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 14px; }
+.ops-player { --state: var(--border); display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-left: 4px solid var(--state);
+  border-radius: 12px; background: var(--bg-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform 0.2s, opacity 0.2s; }
+.ops-player:hover { transform: translateY(-2px); }
+.ops-player.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.ops-player.done { --state: var(--ok); }
+.ops-player.running, .ops-player.ready { --state: var(--accent); }
+.ops-player.asking, .ops-player.awaiting-approval { --state: var(--warn); }
+.ops-player.failed { --state: var(--danger, #dc2626); }
+.ops-player.pending { opacity: 0.75; }
+.ops-player.skipped, .ops-player.cancelled { opacity: 0.45; }
+.ops-player-avatar { flex: none; }
+.ops-player.running .ops-player-avatar { animation: ops-bob 1.2s ease-in-out infinite; }
+.ops-player.done .ops-player-avatar { animation: ops-pop 0.45s cubic-bezier(.2, 1.6, .5, 1) 1; }
+.ops-player-body { min-width: 0; display: grid; gap: 4px; }
+.ops-player-name { font-weight: 650; }
+.ops-player-say { position: relative; padding: 5px 8px; border-radius: 10px; background: var(--bg-3); overflow-wrap: anywhere; }
+.ops-player-say::before { content: ''; position: absolute; left: -5px; top: 9px; border: 5px solid transparent; border-left: 0; border-right-color: var(--bg-3); }
+.ops-player-stats { display: flex; flex-wrap: wrap; gap: 8px; }
+@keyframes ops-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ops-run-card, .ops-run-badge, .ops-arrow.taken, .ops-medal, .ops-player, .ops-player-avatar, .ops-summary-bar > span { animation: none !important; transition: none !important; }
+  .ops-confetti { display: none; }
+}

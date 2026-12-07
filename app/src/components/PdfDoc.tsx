@@ -553,9 +553,9 @@ export function PdfDoc({ project, path, url, renew, native, onSaved, jump, onMis
               </div>
             )}
             {view === 'pages' && (
-              <button type="button" className={`btn btn-ghost btn-sm pdf-area-toggle${areaMode ? ' on' : ''}`} aria-pressed={areaMode} disabled={off}
+              <button aria-label={t('Mark an area')} type="button" className={`btn btn-ghost btn-sm pdf-area-toggle${areaMode ? ' on' : ''}`} aria-pressed={areaMode} disabled={off}
                 title={t('Drag a rectangle on a page to mark or comment on that area')} onClick={() => { setAreaMode(!areaMode); setComposer(null); }}>
-                <IconFitScreen size={14} /> {t('Mark an area')}
+                <IconFitScreen size={16} />
               </button>
             )}
             {view === 'pages' && (

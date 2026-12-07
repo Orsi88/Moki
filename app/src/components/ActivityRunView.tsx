@@ -64,7 +64,7 @@ export function ActivityRunView({ project, run, onOpenFile, onResume, onClose }:
           </p>
         </div>
         <div className="row-actions">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void api.openFolder(project, `runs/${state.id || run}`); }}><IconFolder size={15} /> {t('Open folder')}</button>
+          <button title={t('Open folder')} aria-label={t('Open folder')} type="button" className="icon-btn" onClick={() => { void api.openFolder(project, `runs/${state.id || run}`); }}><IconFolder size={16} /></button>
           {open && <button type="button" className="btn btn-ghost btn-sm" onClick={onResume}><IconPlay size={14} /> {t('Continue in your AI tool')}</button>}
           <button type="button" className="icon-btn" onClick={onClose} title={t('Close')} aria-label={t('Close')}><IconX size={18} /></button>
         </div>

@@ -114,9 +114,9 @@ const service = createService(ROOT, {
       : { title: title ?? 'Export the note', defaultPath: name });
     return r.canceled ? null : r.filePath ?? null;
   },
-  pickFile: async () => {
+  pickFile: async (filter) => {
     if (!win) return null;
-    const r = await dialog.showOpenDialog(win, { title: 'Choose a .zip or .md file', properties: ['openFile'], filters: [{ name: 'ZIP or Markdown', extensions: ['zip', 'md'] }] });
+    const r = await dialog.showOpenDialog(win, { title: filter ? `Choose a ${filter.name} file` : 'Choose a .zip or .md file', properties: ['openFile'], filters: [filter ?? { name: 'ZIP or Markdown', extensions: ['zip', 'md'] }] });
     return r.canceled ? null : r.filePaths[0] ?? null;
   },
   onWorkspace: (dir) => { searchWindow?.close(); setWorkspaceEnv(ROOT, dir); },

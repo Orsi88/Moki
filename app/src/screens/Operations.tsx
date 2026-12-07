@@ -16,7 +16,7 @@ import { agentFace } from '../catalog-copy';
 import { t } from '../i18n';
 import { HoverTip } from '../components/HoverTip';
 import { recall, remember } from '../prefs';
-import { IconAgent, IconCollapse, IconExpand, IconLanes, IconTrash, IconX } from '../components/Icons';
+import { IconAgent, IconCollapse, IconDownload, IconExpand, IconLanes, IconTrash, IconUpload, IconX } from '../components/Icons';
 import { BackArrow, ListHead, ListTabs, ListTools, countLabel, matchesQuery } from '../components/ListPage';
 import { StarButton, useFavorites } from '../components/Favorites';
 import { arrowPath, BOARD_H, BOARD_W, CARD_H, CARD_W, cardHeight, dotOffset, dotsFor, LANE_HEAD } from '../components/opsBoard';
@@ -210,6 +210,26 @@ export function Operations({ tools }: Props) {
     if (!draft?.id || !await confirmDialog(t('Delete the operation "{name}"?', { name: draft.name }), { danger: true })) return;
     try { await api.deleteOperation(draft.id); setDraft(null); setSaved(''); load(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
+  // To another computer: the operation and the library agents it uses, in one file.
+  const exportIt = async (id: string) => {
+    setError('');
+    try { const r = await api.exportOperation(id); if (r) setError(t('Exported with {n} agents: {path}', { n: r.agents, path: r.path })); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+  // From another computer: what the file brings, then replace or copy when the id is taken. Agents here stay as they are.
+  const importIt = async () => {
+    setError('');
+    try {
+      const found = await api.importOperationPick();
+      if (!found) return;
+      const changed = found.agents.filter((a) => a.status === 'different').map((a) => a.name);
+      let mode: 'replace' | 'copy' = 'copy';
+      if (found.exists) mode = await confirmDialog(t('An operation "{name}" is already here. Replace it with the one in the file? (Cancel keeps it and adds a copy.)', { name: found.name }), { confirmLabel: t('Replace'), cancelLabel: t('Add a copy') }) ? 'replace' : 'copy';
+      const r = await api.importOperationApply(mode);
+      load();
+      setError([t('Imported: {name}', { name: found.name }), changed.length ? t('These agents already exist here and were kept as they are: {names}', { names: changed.join(', ') }) : ''].filter(Boolean).join(' '));
+      void r;
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
 
   // ---------- the board: drag a card to move it; drag from its dot to another card to link them ----------
   const at = (e: { clientX: number; clientY: number }) => {
@@ -294,7 +314,11 @@ export function Operations({ tools }: Props) {
         {!draft ? (
           <div className="list-page">
             <ListHead title={t('Operations')} intro={t('Link your agents with arrows to build an operation: each agent is a step, and an arrow passes the files one delivers to the next. Then use it in your projects.')}
-              action={<button type="button" className="btn" onClick={() => open(null)}>{t('New operation')}</button>} />
+              action={<span className="row-actions">
+                <button type="button" className="icon-btn" onClick={() => { void importIt(); }} title={t('Import an operation exported on another computer (.moki-operation.json)')}
+                  aria-label={t('Import an operation exported on another computer (.moki-operation.json)')}><IconUpload size={18} /></button>
+                <button type="button" className="btn" onClick={() => open(null)}>{t('New operation')}</button>
+              </span>} />
             <ListTabs label={t('Operations')} value={kind} onChange={setKind} tabs={([
               ['all', t('All')], ['ready', t('Ready ones')], ['warn', t('With warnings')], ['err', t('With errors')],
             ] as const).map(([id, label]) => ({ id, label, count: list.filter((op) => id === 'all' || stateOf(op) === id).length }))} />
@@ -330,6 +354,7 @@ export function Operations({ tools }: Props) {
                   placeholder={t('What it is for (optional)')} aria-label={t('Description')} />
               </div>
               <div className="row-actions">
+                {draft.id && <button type="button" className="icon-btn" onClick={() => { void exportIt(draft.id as string); }} title={t('Export this operation with its agents, to use it on another computer')} aria-label={t('Export this operation')} disabled={dirty}><IconDownload size={17} /></button>}
                 {draft.id && <button type="button" className="icon-btn" onClick={() => { void remove(); }} title={t('Delete this operation')} aria-label={t('Delete this operation')}><IconTrash size={17} /></button>}
                 <button type="button" className="btn" disabled={busy || !dirty || !draft.name.trim() || Boolean(check?.errors.length)} onClick={() => { void save(); }}>
                   {busy ? t('Saving…') : t('Save')}

@@ -1244,6 +1244,41 @@ test('agents in operations: inputs, outputs, MCP servers and AI are read, valida
   rmSync(join(root, 'workspace', 'projects', 'acme', 'skills'), { recursive: true });
 });
 
+test('operations: exported with the library agents they use and imported on another computer, replaced or copied', async () => {
+  const mine = service.duplicateAgent('requirements-analyst');
+  const op = service.saveOperation({ name: 'Leva e traz', description: '', steps: [{ id: 's1', agent: `library:${mine.name}`, x: 0, y: 0 }, { id: 's2', agent: 'library:test-designer', x: 300, y: 0 }],
+    links: [{ from: 's1', to: 's2', gate: 'approval', map: {} }] });
+  const out = join(mkdtempSync(join(tmpdir(), 'qa-opfile-')), 'op.moki-operation.json');
+  const svc = createService(root, { ...noLaunch, saveFile: async () => out, pickFile: async () => out });
+  try {
+    const sent = await svc.exportOperation(op.id);
+    assert.equal(sent?.agents, 1, 'only the person\'s own agent travels; built-in ones are everywhere');
+    const pack = JSON.parse(readFileSync(out, 'utf8'));
+    assert.equal(pack.agents[0].name, mine.name);
+    // The other computer: the agent is not there.
+    const agentFile = join(root, 'workspace', 'library', 'agents', pack.agents[0].file);
+    rmSync(agentFile);
+    const seen = await svc.importOperationPick();
+    assert.deepEqual([seen?.exists, seen?.agents], [true, [{ name: mine.name, status: 'new' }]]);
+    const copied = svc.importOperationApply('copy');
+    assert.equal(copied.id, `${op.id}-2`);
+    assert.ok(existsSync(agentFile), 'the agent came with it');
+    writeFileSync(agentFile, `${readFileSync(agentFile, 'utf8')}\nchanged here`);
+    await svc.importOperationPick();
+    const replaced = svc.importOperationApply('replace');
+    assert.deepEqual([replaced.id, replaced.kept], [op.id, [mine.name]], 'the agent changed here stays as it is');
+    assert.match(readFileSync(agentFile, 'utf8'), /changed here/);
+    assert.throws(() => svc.importOperationApply('copy'), /Choose the operation file again/);
+    // Linked to a project as a default: listed as the project's own, first.
+    service.setupProject('acme', { description: '', linkedSkills: [], defaults: [{ kind: 'operation', id: op.id }] });
+    assert.equal(service.projectOperations('acme')[0]?.id, op.id);
+    service.setupProject('acme', { description: '', linkedSkills: [], defaults: [] });
+  } finally {
+    for (const id of [op.id, `${op.id}-2`]) { try { service.deleteOperation(id); } catch { /* gone */ } }
+    service.deleteAgent(mine.name);
+  }
+});
+
 test('operations: a line of agents; arrows pass outputs, the rest goes to the initial form; saved in the library', () => {
   const keys = service.operationAgents().map((a) => a.key);
   assert.ok(keys.includes('library:requirements-analyst') && keys.includes('library:test-designer'));
