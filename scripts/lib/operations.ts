@@ -228,3 +228,43 @@ export function removeOperation(id: string, root = ROOT): void {
   if (!SLUG.test(id)) throw new Error(`Invalid operation id "${id}".`);
   rmSync(join(operationsDir(root), `${id}.json`), { force: true });
 }
+
+// An operation to take to another computer: its JSON and the library agents it uses (their .md as written), in one
+// file (<id>.moki-operation.json). Agents installed for every project ("global:") are not carried: they are the
+// other computer's own, and a missing one shows in the operation's checks there.
+export const PACK_FORMAT = 'moki-operation';
+export const MAX_PACK_BYTES = 2_000_000;
+const MAX_PACK_AGENTS = 50;
+const MAX_AGENT_TEXT = 200_000;
+const AGENT_FILE = /^[a-z0-9]+(-[a-z0-9]+)*\/[a-z0-9]+(-[a-z0-9]+)*\.md$/; // <category>/<name>.md in the library
+export interface PackedAgent { name: string; file: string; text: string }
+export interface OperationPack { format: typeof PACK_FORMAT; version: 1; operation: Operation; agents: PackedAgent[] }
+
+// The library agents a step names ("library:<name>"), in step order, once each.
+export const libraryAgentsOf = (op: Operation): string[] =>
+  [...new Set(op.steps.map((s) => s.agent).filter((a) => a.startsWith('library:')).map((a) => a.slice('library:'.length)))];
+
+export const packOperation = (op: Operation, agents: PackedAgent[]): OperationPack => ({ format: PACK_FORMAT, version: 1, operation: op, agents });
+
+// A file read back: the same checks as any saved operation (cleanOperation), agents with safe names and sizes.
+export function unpackOperation(raw: unknown): { operation: Operation; agents: PackedAgent[] } {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  if (r.format !== PACK_FORMAT || r.version !== 1) throw new Error('This is not a Moki operation file.');
+  const operation = cleanOperation(r.operation);
+  if (!SLUG.test(operation.id) || !operation.name || !operation.steps.length) throw new Error('The operation in this file is incomplete.');
+  const list = Array.isArray(r.agents) ? r.agents : [];
+  if (list.length > MAX_PACK_AGENTS) throw new Error(`The file carries more than ${MAX_PACK_AGENTS} agents.`);
+  const agents = list.map((a): PackedAgent => {
+    const x = (a ?? {}) as Record<string, unknown>;
+    const name = String(x.name ?? ''), file = String(x.file ?? ''), text = String(x.text ?? '');
+    if (!SLUG.test(name) || !AGENT_FILE.test(file) || !file.endsWith(`/${name}.md`) || !text.trim() || text.length > MAX_AGENT_TEXT) throw new Error(`The agent "${name}" in this file is not valid.`);
+    return { name, file, text };
+  });
+  return { operation, agents };
+}
+
+// An id free in `taken`: the same, or <id>-2, <id>-3...
+export function freeOperationId(id: string, taken: string[]): string {
+  if (!taken.includes(id)) return id;
+  for (let i = 2; ; i++) if (!taken.includes(`${id}-${i}`)) return `${id}-${i}`;
+}

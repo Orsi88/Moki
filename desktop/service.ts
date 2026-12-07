@@ -17,7 +17,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
   CRAFT_APPS, LANGUAGES, TOOLS, START_INSTRUCTIONS_LIMIT, buildInvokePrompt, buildStartPrompt, type InvokeTarget, parseDefaults, type ProjectDefault, agentFiles, contextChoice, fileTags, listTags, moveFileTags, removeTag, saveTag, setFileTags, setProjectTags, agentMarkdown, buildPrompt, copyToInbox, createProject, detectTools, detectToolsAsync, installedAgents, installedSkills, isProject, isTool, isUsable, linkedFolder, listProjects, listProjectsAsync, mapLimit, projectSummaryAsync, IO_LIMIT,
-  listRuns, listSkills, listSuspended, openRuns, mirrorProjectSkills, projectAgentsDir, projectRepository, projectSkillTargets, projectSkillsDir, projectSummary, projectsDir, skillFolders, suspendedDir, skillStatus, slugify, which, windowsSafePrompt, PROJECT_PLUGINS, STARTERS, type ProjectSummary, type Starter, type ToolKey,
+  linkedFolders, listRuns, listSkills, listSuspended, machineName, openRuns, withExtraFolder, withLinkedFolder, withMainFolder, withoutFolder, mirrorProjectSkills, projectAgentsDir, projectRepository, projectSkillTargets, projectSkillsDir, projectSummary, projectsDir, skillFolders, suspendedDir, skillStatus, slugify, which, windowsSafePrompt, PROJECT_PLUGINS, STARTERS, type ProjectSummary, type Starter, type ToolKey,
 } from '../scripts/lib/core.ts';
 import { CATEGORIES, MAX_PAGE, installSkill, searchSkills } from './skill-registry.ts';
 import { checksum, chooseAsset, chooseAssets, download, latestRelease, systemFamily } from './craft-download.ts';
@@ -31,8 +31,9 @@ import { LIMITS, readFolder, readMarkdown, readZip, scan, type Scan } from './cl
 import { listUploads, recordUploads } from '../scripts/lib/uploads.ts';
 import { parseFrontmatter } from '../scripts/lib/frontmatter.mjs';
 import { setWorkspaceDir, walkFiles, workspaceDir, workspaceLabel } from '../scripts/lib/repo.mjs';
+import { PRESENCE_EVERY_MS, clearPresence, findConflicts, markPresence, otherPresence } from './workspace-sync.ts';
 import { searchWorkspace, searchWorkspaceExpanded } from './search.ts';
-import { activeWorkspace, addWorkspaceFolder, createWorkspace, forgetWorkspace, listWorkspaces, renameWorkspace, setActiveWorkspace, workspacesHome, type WorkspaceInfo } from './workspaces.ts';
+import { activeWorkspace, addWorkspaceFolder, createWorkspace, driveLocation, forgetWorkspace, listWorkspaces, renameWorkspace, setActiveWorkspace, workspacesHome, type WorkspaceInfo } from './workspaces.ts';
 import { createAiAccounts } from './ai-accounts.ts';
 import { CHAT_IMAGE, chatFileRefs, resolveChatFile, type ChatFile } from './chat-files.ts';
 import { keepChatImage, newChatImages } from './chat-images.ts';
@@ -40,7 +41,7 @@ import { approveProposal, currentText, declineProposal, dismissLearning, itemHis
 import { evolutionItem } from '../scripts/lib/evolution-check.ts';
 import { lineDiff } from '../scripts/lib/text-diff.ts';
 import { readableInputs } from '../scripts/lib/docx.ts';
-import { checkOperation, cleanOperation, formatMessage, listOperations, removeOperation, seedExample, suggestOutput, writeOperation, type OperationAgent } from '../scripts/lib/operations.ts';
+import { MAX_PACK_BYTES, checkOperation, cleanOperation, formatMessage, freeOperationId, libraryAgentsOf, listOperations, packOperation, removeOperation, seedExample, suggestOutput, unpackOperation, writeOperation, type OperationAgent, type PackedAgent } from '../scripts/lib/operations.ts';
 import { advance, answered, approve, canRedo, cancel, createOperationRun, decide, isOperationRun, markStarted, missingOutputs, readRun, reject, resume, retry, runEvents, startFailed, setPaused, stepExited, stepPrompt, type RunRequest } from '../scripts/lib/operation-runs.ts';
 import { markdownToHtml } from '../scripts/lib/markdown.mjs';
 import { allFavorites, isFavoriteKind, setFavoriteOf } from '../scripts/lib/favorites.ts';
@@ -99,7 +100,7 @@ export interface Deps {
   openedFolder?: () => string | null; // the folder the system asked to open ("Open in Moki"), taken once; the UI never sends it
   saveFile?: (name: string, extension: string, title?: string) => Promise<string | null>; // native save dialog (exporting a note, downloading an app); the UI never sends paths
   craftSystem?: { platform: string; arch: string; family?: string }; // which release files fit this computer; family = 'rpm' | 'deb' | '' (tests fake it)
-  pickFile?: () => Promise<string | null>; // native dialog for a .zip or a .md (an upload); the UI never sends paths
+  pickFile?: (filter?: { name: string; extensions: string[] }) => Promise<string | null>; // native open dialog (an upload: .zip or .md unless a filter says); the UI never sends paths
   parse?: ParseClient; // Word and spreadsheet previews on a worker thread (desktop/parse-pool.ts); without it they parse inline
   home?: string; // user folder for skills and agents for all projects (tests point it elsewhere)
   fetch?: typeof fetch;
@@ -116,7 +117,8 @@ export interface Deps {
   probe?: (server: McpServer) => Promise<ProbeResult>; // MCP server test (tests pass a fake)
   callTool?: RunHooks['callTool']; // a routine's MCP read (tests pass a fake)
   startTerminal?: (id: string, project: string) => string; // routines start their prepared terminal even with no project view
-  runningTerminals?: (project: string) => number; // terminal tabs still running for the project (a busy project is not suspended)
+  runningTerminals?: (project: string) => number;
+  terminalWorkspaces?: () => string[]; // the workspaces with a terminal still running (any project) // terminal tabs still running for the project (a busy project is not suspended)
   chatCommand?: ChatSessionOptions['command']; // tests replace the AI with a local script
   artifactViewer?: ArtifactViewer; // Claude artifacts opened from a chat answer (desktop app only)
   chatChanged?: (project: string, id: string) => void; // a live conversation changed: the window reads it again
@@ -131,7 +133,9 @@ export interface TreeNode {
   children?: TreeNode[];
   files?: number; // a large folder: how many files it has (not listed in the tree; the app opens it as a folder view)
   partial?: boolean; // the tree's size limit was reached before this folder's content
-  linked?: string; // the linked folder's node (path "@folder"): its full path on this computer
+  linked?: string; // a linked folder's node (path "@folder" for the main one, "@<name>" for the others): its full path
+  away?: string; // a linked folder not on this computer: the computer it was linked on ('' when unknown)
+  mainFolder?: boolean; // the main linked folder (the AI starts there)
   run?: { status: string; skill: string; currentStep: string; title?: string } & RunOrigin; // a run folder: its title, the activity it came from and its scenario
   mcp?: string; // MCP server row: where it is configured
 }
@@ -213,7 +217,8 @@ const codeLanguage = (name: string): string | undefined => CODE_LANGUAGES[extnam
 const PROPOSALS = 'skill-proposals'; // skills drafted by the AI tool from "Create skill", waiting for review
 // Office files "New" can create, empty (the app shows them; they are edited in Excel, Word or a Craft app).
 const BLANK_FILES: Record<string, () => Uint8Array> = { '.xlsx': () => blankXlsx(), '.docx': () => buildDocx({ blocks: [] }).buffer };
-export const LINKED = '@folder'; // the linked folder in the paths of a project (see projectPath)
+export const LINKED = '@folder'; // the main linked folder in the paths of a project (see projectPath); the others are "@<name>"
+const linkedKey = (r: string): string | null => (r.startsWith('@') ? r.split('/')[0] : null);
 // The resolved file behind a PDF/image content, for desktop/main.ts to grant its moki-file:// URL. It stays out of the
 // content itself: the UI never sees a disk path.
 const contentFiles = new WeakMap<object, string>();
@@ -265,16 +270,23 @@ export function createService(root: string, deps: Deps) {
   let projectsScan: Promise<ProjectSummary[]> | null = null; // the `projects` scan in flight, or finished less than PROJECTS_TTL_MS ago
   let projectsDoneAt = 0; // when projectsScan finished (0: still running)
   // Every project path goes through the active workspace; it starts as the one opened last.
+  // This computer says, every minute, that it has the workspace open (desktop/workspace-sync.ts): a workspace in a
+  // synced folder warns the other computers. Leaving it takes the mark away.
+  const presence = setInterval(() => markPresence(workspaceDir(root), machineName()), PRESENCE_EVERY_MS);
+  presence.unref?.();
   const useWorkspace = (w: WorkspaceInfo): WorkspaceInfo => {
-    conversations.close();
+    conversations.closeIdle(); // an answer in progress goes on in its own workspace
     deps.artifactViewer?.close();
     projectsScan = null; // another workspace: a scan in flight is of the old one
+    clearPresence(workspaceDir(root), machineName());
     setWorkspaceDir(root, w.path);
+    markPresence(w.path, machineName());
     deps.onWorkspace?.(w.path);
     return w;
   };
   useWorkspace(activeWorkspace(root));
   let pickedWorkspace: string | null = null; // a folder chosen for a workspace in the native dialog
+  let pendingImport: { operation: ReturnType<typeof cleanOperation>; agents: PackedAgent[] } | null = null; // an operation file read, waiting for the person's choice
   let diagramJobs = 0; // bound renderer work without making the UI or main process wait on a large queue
   const liveTerminal = (id?: string) => Boolean(id && deps.terminalAlive?.(id));
   const failing = <T>(fn: () => T): T => { try { return fn(); } catch (e) { throw new ServiceError(e instanceof Error ? e.message : String(e)); } };
@@ -334,10 +346,14 @@ export function createService(root: string, deps: Deps) {
   // never copied), anything else inside the project folder. Both stay confined by resolveInside.
   const projectPath = (project: string, rel: unknown): string => {
     const r = String(rel ?? '');
-    if (r !== LINKED && !r.startsWith(`${LINKED}/`)) return inside(projectDir(project), r);
-    const folder = projectRepository(project, root);
-    if (!folder || !existsSync(folder)) throw new ServiceError('This project has no linked folder.');
-    return inside(folder, r.slice(LINKED.length + 1));
+    const key = linkedKey(r);
+    const f = key ? linkedFolders(project, root).find((x) => x.key === key) : undefined;
+    if (!f) {
+      if (key === LINKED) throw new ServiceError('This project has no linked folder.');
+      return inside(projectDir(project), r);
+    }
+    if (!f.here || !existsSync(f.path)) throw new ServiceError('This folder is not on this computer.');
+    return inside(f.path, r.slice(f.key.length + 1));
   };
   const diagramTarget = (project: string, rel: unknown) => {
     const file = projectPath(project, rel), diagram = diagramKind(file);
@@ -353,7 +369,7 @@ export function createService(root: string, deps: Deps) {
   };
   // Execution files belong to the app. The linked folder is the repository, shown live, not a drop target.
   const runsFolder = (rel: string) => rel === 'runs' || rel.startsWith('runs/');
-  const sealedFolder = (rel: string) => rel === LINKED || rel.startsWith(`${LINKED}/`) || rel.startsWith('.');
+  const sealedFolder = (rel: string) => rel.startsWith('@') || rel.startsWith('.');
   const activityLabels = (project: string) => new Map(listActivities(root, project).map((a) => [a.id, a.label]));
   const uniqueName = (folder: string, dest: string, fileName: string) => {
     const ext = extname(fileName);
@@ -538,16 +554,22 @@ export function createService(root: string, deps: Deps) {
     writeFileSync(exclude, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${line}\n`);
   }
 
+  // project.json's linked folders changed by one of core.ts's pure changes (another folder, none, a new main one).
+  function changeFolders(project: string, change: (repos: Record<string, unknown>[]) => Record<string, unknown>[]) {
+    projectsScan = null;
+    const file = join(projectDir(project), 'project.json');
+    const data = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const repos = failing(() => change((Array.isArray(data.repositories) ? data.repositories : []) as Record<string, unknown>[]));
+    writeFileSync(file, `${JSON.stringify({ ...data, repositories: repos }, null, 2)}\n`);
+    return { ...projectSummary(project, root), backup: undefined as string | undefined };
+  }
+
   // Records the folder in project.json and backs up its AI settings inside it (.moki-backup/link-<date>/).
   function linkFolder(project: string, folder: string) {
     projectsScan = null;
     const file = join(projectDir(project), 'project.json');
     const data = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-    const repos = (Array.isArray(data.repositories) ? data.repositories : []) as Record<string, unknown>[];
-    for (const r of repos) delete r.linkedFolder;
-    const same = repos.find((r) => r.localPath === folder);
-    if (same) same.linkedFolder = true;
-    else repos.unshift({ name: basename(folder), localPath: folder, purpose: 'Linked from the desktop app', linkedFolder: true });
+    const repos = withLinkedFolder((Array.isArray(data.repositories) ? data.repositories : []) as Record<string, unknown>[], folder);
     const backup = backupAiConfig(join(folder, '.moki-backup'), folder, 'link');
     if (backup) ignoreInGit(folder, '.moki-backup/');
     writeFileSync(file, `${JSON.stringify({ ...data, repositories: repos }, null, 2)}\n`);
@@ -837,11 +859,11 @@ export function createService(root: string, deps: Deps) {
     top.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
     const managed = enabledServers(project, root)
       .map((s): TreeNode => ({ name: s.name, path: `.mcps/Moki/${s.id}`, type: 'file', mcp: s.projects.length ? 'Moki (this project)' : 'Moki (global)' }));
-    // The linked folder, first and live (not copied): its own files, without .git, node_modules and the like.
-    const folder = projectRepository(project, root);
-    const linked: TreeNode[] = folder && existsSync(folder)
-      ? [{ name: basename(folder), path: LINKED, type: 'dir', linked: folder, children: walk(folder, folder, `${LINKED}/`) }]
-      : [];
+    // The linked folders, first and live (not copied): the main one, then the others, their own files without .git,
+    // node_modules and the like. One linked on another computer only shows, empty, to be chosen here.
+    const linked: TreeNode[] = linkedFolders(project, root).map((f): TreeNode => (f.here && existsSync(f.path)
+      ? { name: basename(f.path) || f.name, path: f.key, type: 'dir', linked: f.path, ...(f.main ? { mainFolder: true } : {}), children: walk(f.path, f.path, `${f.key}/`) }
+      : { name: f.name, path: f.key, type: 'dir', linked: f.path, away: f.machine ?? '', ...(f.main ? { mainFolder: true } : {}), children: [] }));
     return [...linked, ...top, { name: 'MCPs', path: '.mcps', type: 'dir', children: [...managed, ...mcpServers(project)] }]; // last; ".mcps" never clashes with a real folder
   }
 
@@ -855,9 +877,11 @@ export function createService(root: string, deps: Deps) {
   }
   const withContractOf = (file: string): { contract?: AgentContract } => { const contract = contractOf(file); return contract ? { contract } : {}; };
 
+  // The operations of a project: the ones set as its defaults (Project settings) first, then its older "operations" list.
   const linkedOperations = (project: string): string[] => {
-    const data = JSON.parse(readFileSync(join(projectDir(project), 'project.json'), 'utf8')) as { operations?: unknown };
-    return Array.isArray(data.operations) ? data.operations.map(String) : [];
+    const data = JSON.parse(readFileSync(join(projectDir(project), 'project.json'), 'utf8')) as { operations?: unknown; defaults?: unknown };
+    const defaults = parseDefaults(data.defaults).filter((d) => d.kind === 'operation').map((d) => d.id);
+    return [...new Set([...defaults, ...(Array.isArray(data.operations) ? data.operations.map(String) : [])])];
   };
   // An activity as the app shows it: what it points to, whether it can run, whether it is a favorite.
   const frameworkSkill = (name: string) => existsSync(join(root, 'skills', name, 'SKILL.md'));
@@ -1420,7 +1444,12 @@ export function createService(root: string, deps: Deps) {
     },
 
     // Workspaces (start screen): choose one, create one, open a folder as one.
-    workspaces: () => ({ list: listWorkspaces(root), active: activeWorkspace(root).id }),
+    // busy: something still runs there (an answer coming, a terminal open), for "running" in the workspace menus.
+    workspaces: () => {
+      const key = (p: string) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+      const running = new Set([...conversations.busyDirs().map((d) => dirname(dirname(d))), ...(deps.terminalWorkspaces?.() ?? [])].map(key));
+      return { list: listWorkspaces(root).map((w) => ({ ...w, busy: running.has(key(w.path)) })), active: activeWorkspace(root).id };
+    },
     selectWorkspace: (id: unknown) => useWorkspace(failing(() => setActiveWorkspace(root, String(id)))),
     // Where a new workspace goes: a folder chosen in the native dialog (its parent).
     chooseWorkspaceLocation: async () => {
@@ -1432,6 +1461,15 @@ export function createService(root: string, deps: Deps) {
       if (location != null && location !== pickedWorkspace) throw new ServiceError('Choose the folder again.');
       const w = failing(() => createWorkspace(root, String(name ?? ''), location == null ? undefined : String(location)));
       pickedWorkspace = null;
+      return useWorkspace(failing(() => setActiveWorkspace(root, w.id)));
+    },
+    // "In Google Drive": found by the service itself (never a path from the window), in <My Drive>/Moki/<name>.
+    driveLocation: () => { const { parent, drive } = driveLocation(); return { parent, mode: drive?.mode ?? null, drive: drive?.path ?? null }; },
+    createWorkspaceInDrive: (name: unknown) => {
+      const { parent, drive } = driveLocation();
+      if (!parent) throw new ServiceError(drive ? 'Google Drive is set to stream files: switch it to mirror files first.' : 'Google Drive for desktop was not found on this computer.');
+      mkdirSync(parent, { recursive: true });
+      const w = failing(() => createWorkspace(root, String(name ?? ''), parent));
       return useWorkspace(failing(() => setActiveWorkspace(root, w.id)));
     },
     openWorkspaceFolder: async () => {
@@ -1577,9 +1615,10 @@ export function createService(root: string, deps: Deps) {
     },
 
     // "Open in the IDE" (the linked folder in the tree): that folder in an editor Moki knows (VS Code, Cursor).
-    openInEditor: async (project: string, tool: unknown) => {
+    openInEditor: async (project: string, tool: unknown, key: unknown = LINKED) => {
       if (typeof tool !== 'string' || !isTool(tool) || !TOOLS[tool].clipboard || !TOOLS[tool].command) throw new ServiceError('Choose an IDE (VS Code or Cursor).');
-      const folder = projectRepository(project, root);
+      const found = linkedFolders(project, root).find((f) => f.key === key && f.here);
+      const folder = found?.path ?? '';
       if (!folder || !existsSync(folder)) throw new ServiceError('This project has no linked folder.');
       if (!toolsNow()[tool]) throw new ServiceError(`${TOOLS[tool].label} is not installed on this computer.`);
       await failingAsync(() => runCmd(TOOLS[tool].command!, [folder], 15_000));
@@ -1596,7 +1635,8 @@ export function createService(root: string, deps: Deps) {
       const ides = (['vscode', 'cursor'] as const).filter((k) => installed[k]);
       const chosen = typeof tool === 'string' && (ides as readonly string[]).includes(tool) ? tool as 'vscode' | 'cursor' : ides[0];
       if (!chosen) throw new ServiceError('Install VS Code or Cursor to open files in an IDE.');
-      const folder = path === LINKED || path.startsWith(`${LINKED}/`) ? projectRepository(project, root) : projectDir(project);
+      const key = linkedKey(path);
+      const folder = (key && linkedFolders(project, root).find((f) => f.key === key && f.here)?.path) || projectDir(project);
       const at = Number.isSafeInteger(line) && (line as number) > 0 ? line as number : 1;
       await failingAsync(() => runCmd(TOOLS[chosen].command!, [folder, '-g', `${file}:${at}`], 15_000));
       return TOOLS[chosen].label.replace(/ \(.*\)$/, '');
@@ -1645,7 +1685,7 @@ export function createService(root: string, deps: Deps) {
     },
     fileTags: (project: string) => { projectDir(project); return fileTags(project, root); },
     setFileTags: (project: string, rel: unknown, ids: unknown) => {
-      if (String(rel ?? '').startsWith(LINKED)) throw new ServiceError('Tags are for the files of the project, not of its linked folder.');
+      if (String(rel ?? '').startsWith('@')) throw new ServiceError('Tags are for the files of the project, not of its linked folder.');
       inside(projectDir(project), rel);
       try { return setFileTags(project, String(rel), ids, root); } catch (e) { throw new ServiceError(e instanceof Error ? e.message : String(e)); }
     },
@@ -1780,7 +1820,7 @@ export function createService(root: string, deps: Deps) {
       if (!r || r.startsWith('.') || r === 'runs' || r.startsWith('runs/')) throw new ServiceError('Folder not found.');
       const dir = projectPath(project, r);
       if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new ServiceError('Folder not found.');
-      const linked = r === LINKED || r.startsWith(`${LINKED}/`);
+      const linked = r.startsWith('@');
       const all = readdirSync(dir, { withFileTypes: true })
         .filter((e) => !e.name.startsWith('.') && !(linked && SKIP_LINKED.has(e.name)) && (e.isDirectory() || e.isFile()));
       const entries = all.slice(0, MAX_FOLDER_ENTRIES).flatMap((e): TreeNode[] => {
@@ -2223,7 +2263,8 @@ export function createService(root: string, deps: Deps) {
 
     projectOperations: (project: string) => {
       const linked = linkedOperations(project);
-      return listOperations(root).filter((o) => linked.includes(o.id)).map((op) => ({ ...op, check: checkOperation(op, operationAgents()) }));
+      const all = listOperations(root);
+      return linked.flatMap((id) => all.filter((o) => o.id === id)).map((op) => ({ ...op, check: checkOperation(op, operationAgents()) }));
     },
     setProjectOperations: (project: string, ids: unknown) => {
       const file = join(projectDir(project), 'project.json');
@@ -2342,16 +2383,84 @@ export function createService(root: string, deps: Deps) {
       return failing(() => resume(dir, ''));
     },
     // A terminal tab of the project closed: the step it ran is done, or failed. True when it belonged to an open operation.
-    operationStepExited: (project: string, terminal: unknown) => {
-      projectDir(project);
-      const id = String(terminal ?? '');
-      return Boolean(id) && listRuns(project, root).filter((r) => isOperationRun(r) && !['completed', 'cancelled'].includes(r.status))
-        .some((r) => failing(() => stepExited(runDir(project, r.id), project, id)));
+    // workspace: where the terminal was started. A step that ends while another workspace is open still moves its
+    // own operation: the workspace is set only for this synchronous update, then the open one comes back.
+    operationStepExited: (project: string, terminal: unknown, workspace?: string) => {
+      const open = workspaceDir(root);
+      const away = Boolean(workspace) && resolve(String(workspace)) !== resolve(open);
+      if (away && !existsSync(String(workspace))) return false;
+      if (away) setWorkspaceDir(root, String(workspace));
+      try {
+        projectDir(project);
+        const id = String(terminal ?? '');
+        return Boolean(id) && listRuns(project, root).filter((r) => isOperationRun(r) && !['completed', 'cancelled'].includes(r.status))
+          .some((r) => failing(() => stepExited(runDir(project, r.id), project, id)));
+      } finally { if (away) setWorkspaceDir(root, open); }
     },
     cancelOperation: (project: string, runId: unknown) => {
       const { run, terminal } = failing(() => cancel(runDir(project, runId)));
       if (terminal) deps.killTerminal?.(terminal);
       return run;
+    },
+
+    // An operation to another computer: <id>.moki-operation.json with the library agents it uses (scripts/lib/operations.ts).
+    exportOperation: async (id: unknown) => {
+      const op = listOperations(root).find((o) => o.id === id);
+      if (!op) throw new ServiceError('Unknown operation.');
+      if (!deps.saveFile) throw new ServiceError('Choosing a file is not available here.');
+      const agents = libraryAgentsOf(op).flatMap((name): PackedAgent[] => {
+        const agent = listAgents(root).find((a) => a.source === 'custom' && a.name === name);
+        if (!agent) return [];
+        const file = customFile(agent);
+        return existsSync(file) ? [{ name, file: `${agent.category}/${name}.md`, text: readFileSync(file, 'utf8') }] : [];
+      });
+      const destination = await deps.saveFile(`${op.id}.moki-operation`, 'json', 'Export the operation');
+      if (!destination) return null;
+      writeFileSync(destination, `${JSON.stringify(packOperation(op, agents), null, 2)}
+`, 'utf8');
+      return { path: destination, agents: agents.length };
+    },
+    // Import, in two calls: read the chosen file (what it brings, what is already here), then apply the person's choice.
+    importOperationPick: async () => {
+      if (!deps.pickFile) throw new ServiceError('Choosing a file is not available here.');
+      const chosen = await deps.pickFile({ name: 'Moki operation', extensions: ['json'] });
+      if (!chosen) return null;
+      if (statSync(chosen).size > MAX_PACK_BYTES) throw new ServiceError('This file is too large for an operation.');
+      let raw: unknown;
+      try { raw = JSON.parse(readFileSync(chosen, 'utf8')); } catch { throw new ServiceError('This is not a Moki operation file.'); }
+      const pack = failing(() => unpackOperation(raw));
+      pendingImport = pack;
+      const mine = listAgents(root).filter((a) => a.source === 'custom');
+      return {
+        id: pack.operation.id, name: pack.operation.name, exists: listOperations(root).some((o) => o.id === pack.operation.id),
+        agents: pack.agents.map((a) => {
+          const here = mine.find((m) => m.name === a.name);
+          const same = here && existsSync(customFile(here)) && readFileSync(customFile(here), 'utf8') === a.text;
+          return { name: a.name, status: !here ? 'new' : same ? 'same' : 'different' };
+        }),
+      };
+    },
+    // mode: replace the operation with the same id, or keep it and add a copy. An agent already here stays as it is.
+    importOperationApply: (mode: unknown) => {
+      const pack = pendingImport;
+      if (!pack) throw new ServiceError('Choose the operation file again.');
+      if (mode !== 'replace' && mode !== 'copy') throw new ServiceError('Choose to replace or to copy.');
+      const kept: string[] = [];
+      const mine = listAgents(root).filter((a) => a.source === 'custom');
+      for (const a of pack.agents) {
+        if (mine.some((m) => m.name === a.name)) { const m = mine.find((x) => x.name === a.name) as Agent; if (readFileSync(customFile(m), 'utf8') !== a.text) kept.push(a.name); continue; }
+        const { agent, errors } = parseAgent(a.text, 'custom', a.file);
+        if (!agent || errors.length) { kept.push(a.name); continue; }
+        const file = inside(libraryDir(root), a.file);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, a.text, 'utf8');
+      }
+      const ids = listOperations(root).map((o) => o.id);
+      const op = { ...pack.operation, id: mode === 'copy' ? freeOperationId(pack.operation.id, ids) : pack.operation.id };
+      if (mode === 'copy' && op.id !== pack.operation.id) op.name = `${op.name} (2)`.slice(0, 80);
+      failing(() => writeOperation(op, root));
+      pendingImport = null;
+      return { id: op.id, kept };
     },
 
     deleteOperation: (id: unknown) => {
@@ -2591,7 +2700,7 @@ export function createService(root: string, deps: Deps) {
     // linked folder itself and Moki's own files keep theirs. What is inside the linked folder can be renamed.
     renameEntry: (project: string, rel: unknown, name: unknown) => {
       const source = String(rel ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
-      if (!source || KEPT_NAMES.has(source) || FIXED_FOLDERS.has(source) || runsFolder(source) || source === LINKED || source.startsWith('.')
+      if (!source || KEPT_NAMES.has(source) || FIXED_FOLDERS.has(source) || runsFolder(source) || /^@[^/]+$/.test(source) || source.startsWith('.')
         || /^notes\/[^/]+\.md$/.test(source)) throw new ServiceError('This item keeps its name.');
       const fromPath = projectPath(project, source);
       if (!existsSync(fromPath)) throw new ServiceError('File not found.');
@@ -2727,7 +2836,7 @@ export function createService(root: string, deps: Deps) {
 
     deleteEntry: async (project: string, rel: unknown) => {
       const path = String(rel ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
-      if (!path || path === 'project.json' || path === LINKED) throw new ServiceError('This file stays. Delete the project from the project list.');
+      if (!path || path === 'project.json' || /^@[^/]+$/.test(path)) throw new ServiceError('This file stays. Delete the project from the project list.');
       const target = projectPath(project, path);
       if (!existsSync(target)) throw new ServiceError('File not found.');
       if (FIXED_FOLDERS.has(path) && statSync(target).isDirectory()) {
@@ -2887,13 +2996,23 @@ export function createService(root: string, deps: Deps) {
 
     // "Choose my folder": links a folder of this machine (chosen in the native dialog) to the project.
     // Only project.json changes; the folder's AI settings are backed up inside it, nothing else in it is touched.
-    linkRepository: async (project: string) => {
+    // A folder of this computer for the project: the main one when it has none here, otherwise another one beside it.
+    // key: a folder linked on another computer, chosen here.
+    linkRepository: async (project: string, key?: unknown) => {
       projectDir(project);
       if (!deps.pickFolder) throw new ServiceError('Choosing a folder is not available here.');
+      const known = linkedFolders(project, root);
+      const target = typeof key === 'string' ? known.find((f) => f.key === key) : undefined;
+      if (key !== undefined && key !== null && !target) throw new ServiceError('This folder is not linked to the project.');
       const chosen = await deps.pickFolder();
       if (!chosen) return null;
-      return linkFolder(project, checkFolder(chosen));
+      const folder = checkFolder(chosen);
+      const main = known.find((f) => f.main);
+      if (!main || target?.main || (!target && !main.here && !known.some((f) => !f.main))) return linkFolder(project, folder);
+      return changeFolders(project, (repos) => withExtraFolder(repos, folder, target?.key));
     },
+    unlinkFolder: (project: string, key: unknown) => changeFolders(project, (repos) => withoutFolder(repos, String(key ?? ''))),
+    makeMainFolder: (project: string, key: unknown) => changeFolders(project, (repos) => withMainFolder(repos, String(key ?? ''))),
 
     openLinkedFolder: (project: string) => {
       projectDir(project);
@@ -3522,6 +3641,23 @@ export function createService(root: string, deps: Deps) {
     hideAiAccount: (tool: unknown, id: unknown, on: unknown) => failing(() => aiAccounts.hide(tool, id, on === true)),
     addAiAccount: (tool: unknown, name: unknown) => failing(() => aiAccounts.add(tool, name)),
     closeChats: () => { conversations.close(); deps.artifactViewer?.close(); return true; },
+
+    // A workspace in a synced folder (Google Drive...): another computer that has it open, and the copies the sync
+    // app left when both changed a file. Nothing is locked, merged or deleted without the person's choice.
+    workspacePresence: () => otherPresence(workspaceDir(root), machineName()),
+    claimWorkspace: () => { clearPresence(workspaceDir(root), String(otherPresence(workspaceDir(root), machineName())?.machine ?? '')); markPresence(workspaceDir(root), machineName()); return true; },
+    leaveWorkspace: () => { clearInterval(presence); clearPresence(workspaceDir(root), machineName()); return true; },
+    workspaceConflicts: () => findConflicts(workspaceDir(root)),
+    // keep 'copy': the copy takes the file's place and the file goes to the trash; keep 'file': the copy goes.
+    resolveConflict: async (copy: unknown, keep: unknown) => {
+      const dir = workspaceDir(root);
+      const hit = findConflicts(dir).find((c) => c.copy === copy);
+      if (!hit || (keep !== 'file' && keep !== 'copy')) throw new ServiceError('That conflict is no longer there.');
+      if (keep === 'file') { await trash(join(dir, hit.copy)); return true; }
+      await trash(join(dir, hit.file));
+      renameSync(join(dir, hit.copy), join(dir, hit.file));
+      return true;
+    },
     removeChat: (project: unknown, id: unknown) => {
       const dir = projectDir(project);
       if (typeof id !== 'string') throw new ServiceError('Unknown conversation.');

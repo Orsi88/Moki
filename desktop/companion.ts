@@ -7,7 +7,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { contextChoice, listProjects, listSkills, isUsable, projectSummary, projectsDir, skillFile, type ProjectSummary } from '../scripts/lib/core.ts';
+import { contextChoice, listProjects, listSkills, isUsable, projectSummary, projectsDir, repositoryPaths, skillFile, type ProjectSummary } from '../scripts/lib/core.ts';
 import { isUsableAgent, listAgents } from '../scripts/lib/agents.ts';
 import { readJson, workspaceLabel } from '../scripts/lib/repo.mjs';
 import { parseFrontmatter } from '../scripts/lib/frontmatter.mjs';
@@ -86,7 +86,8 @@ export function projectsForFolder(root: string, folder: string): string[] {
       const data = readJson(join(projectsDir(root), id, 'project.json')) as { repositories?: unknown };
       repos = Array.isArray(data.repositories) ? data.repositories as Record<string, unknown>[] : [];
     } catch { continue; }
-    const hits = repos.filter((r) => typeof r?.localPath === 'string' && isAbsolute(r.localPath) && within(norm(r.localPath), target));
+    // Any computer's path: a workspace in a synced folder lists the same project on each of them.
+    const hits = repos.filter((r) => r && repositoryPaths(r).some((p) => isAbsolute(p) && within(norm(p), target)));
     if (hits.some((r) => r.linkedFolder === true)) linked.push(id);
     else if (hits.length) listed.push(id);
   }

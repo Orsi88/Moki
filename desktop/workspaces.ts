@@ -4,6 +4,7 @@
 // (and the last one opened) is kept in <root>/workspaces/workspaces.json.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { slugify } from '../scripts/lib/core.ts';
 import { workspaceDataRoot } from '../scripts/lib/repo.mjs';
@@ -118,3 +119,28 @@ export function forgetWorkspace(root: string, id: string): void {
   const reg = read(root);
   write(root, { ...reg, active: reg.active === id ? undefined : reg.active, list: reg.list.filter((w) => w.id !== id) });
 }
+
+// Google Drive for desktop's own folder, for a workspace kept in sync between computers. "Mirror files" keeps every
+// file on the disk, in the user folder ("My Drive", named in the account's language); "Stream files" shows it on a
+// drive letter and downloads a file only when it is opened, so Moki and the AIs may not see what is not there yet.
+// The older Backup and Sync used "Google Drive" in the user folder, always mirrored. Windows only for now.
+export interface DriveFolder { path: string; mode: 'mirror' | 'stream' }
+const DRIVE_NAMES = ['My Drive', 'Meu Drive', 'Mi unidad', 'Mon Drive', 'Meine Ablage', 'Il mio Drive'];
+
+export function driveFolders(home = homedir(), platform = process.platform, exists: (p: string) => boolean = existsSync): DriveFolder[] {
+  if (platform !== 'win32') return [];
+  const out: DriveFolder[] = [];
+  for (const name of DRIVE_NAMES) if (exists(join(home, name))) out.push({ path: join(home, name), mode: 'mirror' });
+  if (exists(join(home, 'Google Drive'))) out.push({ path: join(home, 'Google Drive'), mode: 'mirror' });
+  for (const letter of 'DEFGHIJKLMNOPQRSTUVWXYZ') {
+    for (const name of DRIVE_NAMES) { const p = `${letter}:\\${name}`; if (exists(p)) out.push({ path: p, mode: 'stream' }); }
+  }
+  return out;
+}
+
+// Where a workspace "in Google Drive" goes: <the mirrored Drive folder>/Moki, or why it cannot.
+export function driveLocation(found: DriveFolder[] = driveFolders()): { parent: string | null; drive: DriveFolder | null } {
+  const mirror = found.find((d) => d.mode === 'mirror');
+  return { parent: mirror ? join(mirror.path, 'Moki') : null, drive: mirror ?? found[0] ?? null };
+}
+

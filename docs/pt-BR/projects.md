@@ -6,9 +6,24 @@ Um **workspace** é uma pasta com seus próprios projetos, tags e configuraçõe
 
 - **Criar um workspace** — em `workspaces/<nome>/` dentro da pasta do Moki, ou numa pasta que você escolher.
 - **Abrir uma pasta como workspace** — o Moki cria uma pasta `projects/` dentro dela.
-- **Trocar** no rodapé da lista de projetos, ou voltar para a lista em *Gerenciar workspaces…*.
+- **Trocar** no rodapé da lista de projetos, ou voltar para a lista em *Gerenciar workspaces…*. O trabalho em andamento continua: uma IA que ainda está respondendo no chat, os terminais de IA e os passos de operação seguem no workspace deles, e os menus de workspace o marcam como **● rodando**. As conversas e os terminais estão lá quando você volta. Só fechar o Moki os interrompe.
 
 Os projetos de um workspace nunca enxergam outro.
+
+### Usar o workspace em vários computadores
+
+Um workspace é uma pasta comum, então um app de sincronização a leva entre computadores, como um cofre do Obsidian. Use um computador de cada vez.
+
+1. Instale o app de sincronização (Google Drive para computador, OneDrive...) em cada computador. No Google Drive, escolha **Espelhar arquivos**, não **Transmitir arquivos**: no modo transmitir os arquivos só são baixados quando abertos, e o Moki e as IAs podem não vê-los.
+2. Para um workspace novo, escolha **No Google Drive** ao criá-lo: o Moki encontra a pasta do Drive e o cria em `Meu Drive/Moki/<nome>`. Para um que já existe, com o Moki fechado, mova a pasta do workspace para dentro da pasta sincronizada e espere o envio terminar.
+3. No outro computador, espere o download terminar e abra a pasta como workspace no Moki.
+
+O que vai junto: projetos, contexto, inbox, notas, execuções, conversas e a sua biblioteca. O que fica em cada computador: o login das IAs, as configurações do app e as conexões MCP.
+
+- **Pastas vinculadas.** Cada computador guarda o seu próprio caminho da pasta vinculada a um projeto. Num computador onde ela ainda não foi vinculada, o projeto diz onde ela foi vinculada e oferece **Escolher a pasta neste computador**; o caminho do outro computador continua.
+- **Aberto em outro computador.** O Moki marca o workspace como aberto (`.moki-open.json`, atualizado a cada minuto). Abrir enquanto outro computador está com ele aberto pergunta antes, e uma faixa fica visível enquanto os dois estiverem abertos. É um aviso, nunca um bloqueio.
+- **Cópias em conflito.** Quando os dois computadores mudaram um arquivo, o app de sincronização guarda os dois (`state (1).json`). O Moki lista essas cópias ao abrir o workspace; escolha a versão que fica e a outra vai para a lixeira.
+- **Tamanho.** Arquivos grandes (vídeos, bases de dados, `.venv`) deixam a primeira sincronização lenta e ocupam o espaço da conta: deixe-os fora do workspace quando puder.
 
 ## Projetos
 
@@ -22,6 +37,8 @@ Um projeto é um conjunto de trabalho. O id é curto e em minúsculas (`portal-d
 | **Criar e personalizar…** | Nome, tags opcionais e como o contexto começa: **Vazio**, ou **Planejado com a IA** — a IA pergunta o que precisa e escreve um plano; os arquivos de contexto só aparecem depois que você aprova. |
 
 **Abra uma pasta** que você já tem (o código do sistema, a documentação dele): uma pasta já vinculada abre o projeto dela; uma pasta nova pede um nome, cria o projeto e o vincula. A pasta vinculada aparece primeiro na árvore, ao vivo — os arquivos são os originais, `.md` e `.txt` são editados ali mesmo, e `.git`, `node_modules`, pastas de build e arquivos ocultos ficam de fora. Configurações de IA encontradas na pasta são copiadas para `.moki-backup/` dentro dela; nada mais muda.
+
+**Mais pastas num projeto.** Num projeto que já existe, o botão 🔗 (no topo da árvore de arquivos ou na barra da esquerda) vincula outra pasta — código para usar como base, documentos. A primeira pasta vinculada é a **principal**: a IA começa nela, e o `.claude` dela guarda os agentes e as skills do projeto. As outras aparecem na árvore do mesmo jeito, com **Abrir na IDE**, e a IA é avisada de onde elas estão. Clique com o botão direito numa pasta vinculada para **Tornar a pasta principal** ou **Desvincular a pasta** (a pasta e os arquivos continuam).
 
 Na tela inicial, **fixe** um projeto para mantê-lo no topo, ou **oculte** um (os arquivos continuam; ele vai para *Ocultos*). **Apagar um projeto de vez** pede que você digite uma palavra, e não usa a lixeira.
 

@@ -28,7 +28,7 @@ import { formatNumber } from '../scripts/lib/numfmt.mjs';
 import { zip } from '../scripts/lib/zip.mjs';
 import { buildXlsx } from '../scripts/xlsx.mjs';
 import { ROOT } from '../scripts/lib/repo.mjs';
-import { CRAFT_APPS, craftAssetEndings, createProject, installPlan, nodeInstallPlan, projectSummary, isProject, linuxPackageFamily, pickCraftAssets, slugify, TOOLS, windowsSafePrompt, type ToolKey } from '../scripts/lib/core.ts';
+import { CRAFT_APPS, craftAssetEndings, createProject, installPlan, machineName, nodeInstallPlan, projectSummary, isProject, linuxPackageFamily, pickCraftAssets, slugify, TOOLS, windowsSafePrompt, type ToolKey } from '../scripts/lib/core.ts';
 
 // Fixture: a framework root with a few skills, the project template and one project.
 const root = mkdtempSync(join(tmpdir(), 'qa-desktop-'));
@@ -686,6 +686,13 @@ test('PDF changes from the UI are checked', () => {
     { op: 'move-page', page: 1, to: 0 }, { op: 'insert-blank', at: 1.5 }, { op: 'set-info', title: 1, author: '' }, { op: 'set-info', title: 'x'.repeat(1001), author: '' },
   ]) assert.throws(() => parsePdfChange(bad), Error, JSON.stringify(bad));
   assert.deepEqual(parsePdfChange({ op: 'rotate-pages', pages: [3, 1], degrees: 270 }), { op: 'rotate-pages', pages: [3, 1], degrees: 270 });
+  // A drawing: known kinds, the right number of points, colour and width kept to the palette, text for a text.
+  assert.deepEqual(parsePdfChange({ op: 'draw', shapes: [{ kind: 'arrow', page: 2, points: [[1, 2], [3, 4]], color: 'teal', width: 9, extra: 1 }] }),
+    { op: 'draw', shapes: [{ kind: 'arrow', page: 2, points: [[1, 2], [3, 4]], color: 'red', width: 2 }] });
+  for (const bad of [{ op: 'draw', shapes: [] }, { op: 'draw', shapes: Array(201).fill({ kind: 'pen', page: 1, points: [[0, 0], [1, 1]] }) },
+    { op: 'draw', shapes: [{ kind: 'spray', page: 1, points: [[0, 0], [1, 1]] }] }, { op: 'draw', shapes: [{ kind: 'line', page: 1, points: [[0, 0]] }] },
+    { op: 'draw', shapes: [{ kind: 'pen', page: 1, points: [[0, 0], [1, Number.NaN]] }] }, { op: 'draw', shapes: [{ kind: 'text', page: 1, points: [[0, 0]], text: ' ' }] },
+    { op: 'draw', shapes: [{ kind: 'pen', page: 1, points: Array(5001).fill([0, 0]) }] }]) assert.throws(() => parsePdfChange(bad), Error, JSON.stringify(bad).slice(0, 80));
   assert.deepEqual(parsePdfChange({ op: 'set-info', title: '', author: 'Ana' }), { op: 'set-info', title: '', author: 'Ana' });
   assert.deepEqual(toComments({ comments: [{ id: 'c', page: 2, type: 'highlight', author: 'ana', contents: 'x', color: '#ff0', rect: [10, 20, 110, 32], extra: 1, replies: [{ id: 'r', page: 2, contents: 'ok', rect: [1, 'x'] }] }, { no: 'id' }] }),
     [{ id: 'c', page: 2, type: 'highlight', author: 'ana', contents: 'x', color: '#ff0', rect: [10, 20, 110, 32], replies: [{ id: 'r', page: 2, type: '', author: null, contents: 'ok', color: null, rect: null, replies: [] }] }]);
@@ -1244,6 +1251,41 @@ test('agents in operations: inputs, outputs, MCP servers and AI are read, valida
   rmSync(join(root, 'workspace', 'projects', 'acme', 'skills'), { recursive: true });
 });
 
+test('operations: exported with the library agents they use and imported on another computer, replaced or copied', async () => {
+  const mine = service.duplicateAgent('requirements-analyst');
+  const op = service.saveOperation({ name: 'Leva e traz', description: '', steps: [{ id: 's1', agent: `library:${mine.name}`, x: 0, y: 0 }, { id: 's2', agent: 'library:test-designer', x: 300, y: 0 }],
+    links: [{ from: 's1', to: 's2', gate: 'approval', map: {} }] });
+  const out = join(mkdtempSync(join(tmpdir(), 'qa-opfile-')), 'op.moki-operation.json');
+  const svc = createService(root, { ...noLaunch, saveFile: async () => out, pickFile: async () => out });
+  try {
+    const sent = await svc.exportOperation(op.id);
+    assert.equal(sent?.agents, 1, 'only the person\'s own agent travels; built-in ones are everywhere');
+    const pack = JSON.parse(readFileSync(out, 'utf8'));
+    assert.equal(pack.agents[0].name, mine.name);
+    // The other computer: the agent is not there.
+    const agentFile = join(root, 'workspace', 'library', 'agents', pack.agents[0].file);
+    rmSync(agentFile);
+    const seen = await svc.importOperationPick();
+    assert.deepEqual([seen?.exists, seen?.agents], [true, [{ name: mine.name, status: 'new' }]]);
+    const copied = svc.importOperationApply('copy');
+    assert.equal(copied.id, `${op.id}-2`);
+    assert.ok(existsSync(agentFile), 'the agent came with it');
+    writeFileSync(agentFile, `${readFileSync(agentFile, 'utf8')}\nchanged here`);
+    await svc.importOperationPick();
+    const replaced = svc.importOperationApply('replace');
+    assert.deepEqual([replaced.id, replaced.kept], [op.id, [mine.name]], 'the agent changed here stays as it is');
+    assert.match(readFileSync(agentFile, 'utf8'), /changed here/);
+    assert.throws(() => svc.importOperationApply('copy'), /Choose the operation file again/);
+    // Linked to a project as a default: listed as the project's own, first.
+    service.setupProject('acme', { description: '', linkedSkills: [], defaults: [{ kind: 'operation', id: op.id }] });
+    assert.equal(service.projectOperations('acme')[0]?.id, op.id);
+    service.setupProject('acme', { description: '', linkedSkills: [], defaults: [] });
+  } finally {
+    for (const id of [op.id, `${op.id}-2`]) { try { service.deleteOperation(id); } catch { /* gone */ } }
+    service.deleteAgent(mine.name);
+  }
+});
+
 test('operations: a line of agents; arrows pass outputs, the rest goes to the initial form; saved in the library', () => {
   const keys = service.operationAgents().map((a) => a.key);
   assert.ok(keys.includes('library:requirements-analyst') && keys.includes('library:test-designer'));
@@ -1567,7 +1609,13 @@ test('operations: a step whose terminal closes fails until tried again, a reject
   // Its terminal closes before the summary: the step failed, the run is blocked, nothing starts until it is tried again.
   svc.startOperationStep('acme', run.id, 's1', 'English');
   assert.equal(svc.operationStepExited('acme', 't9'), false, 'a terminal of no step');
-  assert.equal(svc.operationStepExited('acme', 't1'), true);
+  // It ends while another workspace is open: its own operation learns it, and the open workspace stays open.
+  const away = svc.createWorkspace('Outro lugar');
+  assert.equal(svc.operationStepExited('acme', 't1', join(root, 'workspace')), true);
+  assert.equal(svc.workspaces().active, away.id);
+  svc.selectWorkspace('default');
+  svc.forgetWorkspace(away.id);
+  rmSync(away.path, { recursive: true, force: true });
   let state = svc.operationRun('acme', run.id);
   assert.equal(state.status, 'blocked');
   assert.equal(state.visits[0].status, 'failed');
@@ -1779,6 +1827,42 @@ test('plugins per project: caveman is saved in project.json and reaches only tha
   assert.deepEqual(launched.at(-1)?.plugins, []);
 });
 
+test('linked folders: several per project, each in the tree and the IDE, unlinked or made the main one without losing files', async () => {
+  createProject('several', 'Several', root);
+  const file = join(root, 'workspace', 'projects', 'several', 'project.json');
+  const make = (name: string) => { const d = realpathSync(mkdtempSync(join(tmpdir(), `qa-${name}-`))); writeFileSync(join(d, 'README.md'), `# ${name}`); return d; };
+  const [app, lib, docs] = [make('app'), make('lib'), make('docs')];
+  let pick: string | null = null;
+  const svc = createService(root, { ...noLaunch, pickFolder: async () => pick, runCommand: undefined } as never);
+  try {
+    for (const d of [app, lib, docs]) { pick = d; await svc.linkRepository('several'); }
+    const keys = (await svc.tree('several')).filter((n) => n.linked).map((n) => [n.path, n.linked, !!n.mainFolder]);
+    assert.deepEqual(keys.map((k) => k[1]), [app, lib, docs], 'the first one linked is the main one, the others follow');
+    assert.equal(keys[0][0], '@folder');
+    assert.ok(keys.slice(1).every((k) => String(k[0]).startsWith('@qa-') && !k[2]));
+    const libKey = String(keys[1][0]);
+    assert.equal((svc.readFile('several', `${libKey}/README.md`) as Extract<FileContent, { kind: 'markdown' }>).text, '# lib', 'a file of another folder opens by its path');
+    assert.equal((await svc.projects()).find((p) => p.id === 'several')?.repository, app, 'the AI still starts in the main one');
+    await assert.rejects(svc.deleteEntry('several', libKey), /stays/);
+    pick = lib;
+    await assert.rejects(svc.linkRepository('several', '@nope'), /not linked/);
+    svc.makeMainFolder('several', libKey);
+    assert.equal((await svc.projects()).find((p) => p.id === 'several')?.repository, lib);
+    const tree = (await svc.tree('several')).filter((n) => n.linked);
+    assert.deepEqual(tree.map((n) => n.linked), [lib, app, docs]);
+    svc.unlinkFolder('several', String(tree[2].path));
+    assert.deepEqual((await svc.tree('several')).filter((n) => n.linked).map((n) => n.linked), [lib, app]);
+    assert.ok(existsSync(join(docs, 'README.md')), 'unlinking deletes nothing');
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).repositories.length, 3, 'what the project knows about it stays');
+    svc.unlinkFolder('several', '@folder');
+    assert.equal((await svc.projects()).find((p) => p.id === 'several')?.repository, app, 'the next folder becomes the main one');
+    // Linked on another computer: shown empty with where it was, until chosen here.
+    rmSync(lib, { recursive: true });
+    assert.deepEqual((await svc.tree('several')).filter((n) => n.linked).map((n) => [n.linked, n.away !== undefined]), [[app, false]],
+      'a folder gone from this computer and recorded nowhere else is not listed as here');
+  } finally { for (const d of [app, lib, docs]) rmSync(d, { recursive: true, force: true }); }
+});
+
 test('linked folder: linking records it and backs up its AI settings inside it', async () => {
   createProject('linked', 'Linked', root);
   const project = join(root, 'workspace', 'projects', 'linked');
@@ -1811,7 +1895,7 @@ test('linked folder: linking records it and backs up its AI settings inside it',
     pick = repo;
     const r = await svc.linkRepository('linked');
     assert.equal(r?.repository, repo);
-    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).repositories, [{ name: 'app', localPath: repo, writeAllowed: true, linkedFolder: true }]);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).repositories, [{ name: 'app', localPath: repo, localPaths: { [machineName()]: repo }, writeAllowed: true, linkedFolder: true }]);
     assert.equal(dirname(String(r?.backup)), join(repo, '.moki-backup'));
     assert.match(String(r?.backup), /[\\/]link-\d{8}-\d{6}$/);
     assert.equal(readFileSync(join(String(r?.backup), '.claude', 'settings.json'), 'utf8'), '{"a":1}');
@@ -1827,7 +1911,8 @@ test('linked folder: linking records it and backs up its AI settings inside it',
     const r2 = await svc.linkRepository('linked');
     assert.equal(r2?.backup, undefined, 'nothing to back up');
     const repos = JSON.parse(readFileSync(file, 'utf8')).repositories;
-    assert.deepEqual(repos.map((x: { linkedFolder?: boolean }) => x.linkedFolder), [true, undefined], 'only the new folder is linked');
+    assert.deepEqual(repos.map((x: { linkedFolder?: boolean; alsoLinked?: boolean }) => [x.linkedFolder, x.alsoLinked]), [[true, undefined], [undefined, true]], 'a second folder goes beside the main one');
+    assert.deepEqual((await svc.projects()).find((p) => p.id === 'linked')?.repository, repo, 'the main one stays');
     rmSync(empty, { recursive: true });
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });

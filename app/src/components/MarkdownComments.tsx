@@ -9,6 +9,7 @@ import { t } from '../i18n';
 import { addComment, colorComment, editComment, findInSource, readComments, removeComment, replyComment, SWATCH, type CommentColor } from '../md-comments';
 import { CommentColumn, CommentComposer, SelectionBubble, useBubbleLife, useCommentPlacement, type Bubble, type CommentActions } from './CommentColumn';
 import { mountDiagrams } from './Diagrams';
+import { dressCharts } from '../chat-charts';
 import { replaceDiagram } from '../diagram-source';
 import { headingLinks, linkProjectPaths, type LinkResolver } from './useInternalLinks';
 import { projectLink } from '../internal-links';
@@ -49,6 +50,7 @@ export function MarkdownComments({ path, html, text, onCommit, onClick, hidden =
     if (path) headingLinks(el, t('Copy link to this section'), (slug, button) => {
       api.copyText(projectLink(path, { kind: 'heading', slug })).then(() => button.classList.add('copied')).catch((e: Error) => { button.title = e.message; });
     });
+    dressCharts(el);
     void mountDiagrams(el, (index, lang, body, height) => onCommit(replaceDiagram(text, index, lang, body, height)));
   }, [html, text, onCommit, resolveLink, path]);
   // The mark of the card under the pointer lights up.

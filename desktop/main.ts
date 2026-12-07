@@ -6,10 +6,10 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { existsSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, workspaceDir } from '../scripts/lib/repo.mjs';
-import { TOOLS, isProject, isTool, projectRepository, projectSummary, projectsDir, which, type ToolKey } from '../scripts/lib/core.ts';
+import { TOOLS, isProject, isTool, linkedFolders, projectRepository, projectSummary, projectsDir, which, type ToolKey } from '../scripts/lib/core.ts';
 import { folderArg } from './shell-folder.ts';
 import { callService, createService, servedFile, type CallResult } from './service.ts';
 import { FILE_SCHEME, createFileGrants } from './file-protocol.ts';
@@ -41,12 +41,23 @@ process.env.QA_RUN_TOOL = join(DIST, 'run-tool.mjs').replace(`app.asar${sep}`, `
 // Moki's MCP server, which the AI tools started from the app get (bundled from ide/mcp/server.ts), unpacked the same way.
 process.env.QA_MCP_SERVER = join(DIST, 'mcp.mjs').replace(`app.asar${sep}`, `app.asar.unpacked${sep}`);
 
-// A terminal that ended may have run a step of an operation: the run learns it here, even when its project is not on screen.
+// The workspace each running terminal started in: switching workspace leaves terminals running, and what they do
+// when they end (an operation step, scratch cleanup) belongs to their workspace, not to the one on screen.
+const termWorkspace = new Map<string, string>();
+const sameDir = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b));
+const inOpenWorkspace = (id: string) => sameDir(termWorkspace.get(id) ?? workspaceDir(ROOT), workspaceDir(ROOT));
+
+// A terminal that ended may have run a step of an operation: the run learns it here, even when its project or its
+// workspace is not on screen.
 const terminals = createTerminals((channel, id, payload) => win?.webContents.send(channel, id, payload), (id, project) => {
-  if (project) { try { service.operationStepExited(project, id); } catch { /* a run that is gone */ } }
+  const workspace = termWorkspace.get(id) ?? workspaceDir(ROOT);
+  termWorkspace.delete(id);
+  if (project) { try { service.operationStepExited(project, id, workspace); } catch { /* a run that is gone */ } }
   // Scratch files are not kept: the last terminal of a project takes its temporary/ (requests, pasted prints, renders)
-  // and its --mcp-config files with it; with no terminal left at all, the workspace's scratch files go too.
-  const left = terminals.list();
+  // and its --mcp-config files with it; with no terminal left at all, the workspace's scratch files go too. Only in the
+  // open workspace: another workspace's files are cleaned the next time one of its terminals ends there.
+  if (!sameDir(workspace, workspaceDir(ROOT))) return;
+  const left = terminals.list().filter((t) => inOpenWorkspace(t.id));
   try {
     if (project && !left.some((t) => t.project === project)) { void service.cleanProject(project).catch(() => { /* next time */ }); service.cleanWorkspaceScratch(project); }
     if (!left.length) service.cleanWorkspaceScratch();
@@ -99,7 +110,8 @@ const service = createService(ROOT, {
   // Word and spreadsheet previews parse on a worker thread; like run-tool.mjs it is a real file, unpacked from app.asar.
   parse: createParseClient({ workerPath: join(DIST, 'parse-worker.mjs').replace(`app.asar${sep}`, `app.asar.unpacked${sep}`) }),
   // PDF comments and page edits: PdfCraft when it is installed, otherwise Moki itself (desktop/pdf-local.ts).
-  pdfcraft: { available: () => true, run: (steps, root) => (pdfcraftAvailable() ? runPdfcraft(steps, root) : import('./pdf-local.ts').then((m) => m.runPdfLocal(steps, root))) },
+  // A drawing ("Draw") is always written by Moki itself: its shapes are not PdfCraft steps.
+  pdfcraft: { available: () => true, run: (steps, root) => (pdfcraftAvailable() && !steps.some((s) => s.tool === 'draw_add') ? runPdfcraft(steps, root) : import('./pdf-local.ts').then((m) => m.runPdfLocal(steps, root))) },
   trash: (path) => shell.trashItem(path),
   pickFolder: async () => {
     if (!win) return null;
@@ -114,15 +126,16 @@ const service = createService(ROOT, {
       : { title: title ?? 'Export the note', defaultPath: name });
     return r.canceled ? null : r.filePath ?? null;
   },
-  pickFile: async () => {
+  pickFile: async (filter) => {
     if (!win) return null;
-    const r = await dialog.showOpenDialog(win, { title: 'Choose a .zip or .md file', properties: ['openFile'], filters: [{ name: 'ZIP or Markdown', extensions: ['zip', 'md'] }] });
+    const r = await dialog.showOpenDialog(win, { title: filter ? `Choose a ${filter.name} file` : 'Choose a .zip or .md file', properties: ['openFile'], filters: [filter ?? { name: 'ZIP or Markdown', extensions: ['zip', 'md'] }] });
     return r.canceled ? null : r.filePaths[0] ?? null;
   },
   onWorkspace: (dir) => { searchWindow?.close(); setWorkspaceEnv(ROOT, dir); },
   killTerminal: (id) => terminals.kill(id),
   startTerminal: (id, project) => { const error = terminals.start(id, 100, 30, project); terminals.detach(id); return error; },
-  runningTerminals: (project) => terminals.list().filter((term) => term.project === project).length,
+  runningTerminals: (project) => terminals.list().filter((term) => term.project === project && inOpenWorkspace(term.id)).length,
+  terminalWorkspaces: () => [...new Set(terminals.list().map((term) => termWorkspace.get(term.id) ?? workspaceDir(ROOT)))],
   terminalAlive: (id) => terminals.alive(id),
   writeTerminal: (id, data) => terminals.write(id, data),
   pasteRequest: (project, id, prompt) => terminals.pasteRequest(project, id, prompt),
@@ -315,6 +328,7 @@ function createWindow(): void {
     linkedWatcher = null;
     terminals.killAll();
     service.closeChats();
+    service.leaveWorkspace();
   });
 }
 
@@ -395,13 +409,15 @@ if (!app.requestSingleInstanceLock()) {
         const runWork = (dir: string) => basename(dir) === 'work' && basename(dirname(dirname(dir))) === 'runs';
         watcher = watchProject(join(projectsDir(ROOT), project), changed, { maxDirs: 2000, skipDir: runWork });
       } catch { return false; }
-      // The linked folder shows live in the tree too; changes in its build and dependency folders are not news.
-      const linked = projectRepository(project, ROOT);
-      if (linked) {
+      // The linked folders show live in the tree too; changes in their build and dependency folders are not news.
+      const stops: (() => void)[] = [];
+      for (const f of linkedFolders(project, ROOT)) {
+        if (!f.here) continue;
         try {
-          linkedWatcher = watchProject(linked, changed, { ignore: ['dist', 'build', '__pycache__'], maxDepth: 6, maxDirs: 500 });
+          stops.push(watchProject(f.path, changed, { ignore: ['dist', 'build', '__pycache__'], maxDepth: 6, maxDirs: 500 }));
         } catch { /* a folder that cannot be watched still lists; it just does not refresh by itself */ }
       }
+      linkedWatcher = stops.length ? () => { for (const stop of stops) stop(); } : null;
       return true;
     });
 
@@ -433,7 +449,9 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.handle('qa:term-start', (event, id: unknown, cols: unknown, rows: unknown, project: unknown) => {
       if (!trusted(event) || typeof id !== 'string' || !isSize(cols) || !isSize(rows)) return 'Invalid terminal.';
-      return terminals.start(id, cols, rows, isProject(project, ROOT) ? project : '');
+      const error = terminals.start(id, cols, rows, isProject(project, ROOT) ? project : '');
+      if (!error && !termWorkspace.has(id)) termWorkspace.set(id, workspaceDir(ROOT));
+      return error;
     });
     ipcMain.on('qa:term-input', (event, id: unknown, data: unknown) => {
       if (trusted(event) && typeof id === 'string' && typeof data === 'string' && data.length <= 1_000_000) terminals.write(id, data);
@@ -444,7 +462,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on('qa:term-kill', (event, id: unknown) => { if (trusted(event) && typeof id === 'string') terminals.kill(id); });
     // A project opened again: the terminals still running for it, and what one printed while its tab was away.
     ipcMain.handle('qa:term-list', (event, project: unknown) => (trusted(event) && typeof project === 'string'
-      ? terminals.list().filter((x) => x.project === project).map((x) => ({ id: x.id, title: x.title, ...(x.tool ? { tool: x.tool } : {}) })) : []));
+      ? terminals.list().filter((x) => x.project === project && inOpenWorkspace(x.id)).map((x) => ({ id: x.id, title: x.title, ...(x.tool ? { tool: x.tool } : {}) })) : []));
     ipcMain.handle('qa:term-attach', (event, id: unknown) => (trusted(event) && typeof id === 'string' ? terminals.attach(id) : null));
     // Flow control: the window confirms how much output it drew (finite, >= 0, capped), or that its tab left.
     ipcMain.on('qa:term-ack', (event, id: unknown, bytes: unknown) => {
@@ -616,6 +634,6 @@ if (!app.requestSingleInstanceLock()) {
     if (!stay) app.quit();
   });
   // Programs in the terminal tabs never outlive the app, also when it is stopped by a signal.
-  app.on('will-quit', () => terminals.killAll());
+  app.on('will-quit', () => { terminals.killAll(); service.leaveWorkspace(); });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit());
 }

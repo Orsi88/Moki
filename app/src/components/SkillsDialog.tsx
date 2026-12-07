@@ -215,7 +215,7 @@ export function SkillsDialog({ project, initialQuery = '', onClose, tools, onTer
             : tab === 'add' && addMode === 'create' && canCreate && tools && onTerminal ? <SkillForm project={project} scope={scope} tools={tools} onTerminal={onTerminal} /> : (<>
           <form className="skill-search" onSubmit={submit}>
             <input type="search" value={query} maxLength={200} autoFocus onChange={(e) => setQuery(e.target.value)} placeholder={t('e.g. skills to help me write code')} />
-            <button type="submit" className="btn" disabled={!query.trim() || Boolean(busy)}><IconSearch size={15} /> {t('Search')}</button>
+            <button title={t('Search')} aria-label={t('Search')} type="submit" className="icon-btn" disabled={!query.trim() || Boolean(busy)}><IconSearch size={16} /></button>
           </form>
 
           <div className="chips" role="group" aria-label={t('Categories')}>

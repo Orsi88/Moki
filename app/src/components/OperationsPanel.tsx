@@ -1,11 +1,11 @@
-// Operations card of a project, in the right panel below the Activities card, taking the room left: the multi-agent
-// operations run in this project, under way or finished. An operation is chosen on the assistant card, from every
-// operation on this computer, not from a list kept on this card. Activities (single requests) are in ActivitiesCard.
+// Operations card of a project, in the right panel below the Activities card, taking the room left: first the
+// operations linked to the project (its defaults, Project settings), each one ready to start with ▶; then the runs,
+// under way or finished. Any other operation is chosen on the assistant card. Activities are in ActivitiesCard.
 
 import { useEffect, useRef, useState } from 'react';
-import { api, statusLabel, type OperationRun } from '../api';
+import { api, statusLabel, type Operation, type OperationRun } from '../api';
 import { t } from '../i18n';
-import { IconCheck, IconProgress } from './Icons';
+import { IconCheck, IconPlay, IconProgress } from './Icons';
 import { ListTabs } from './ListPage';
 
 interface Props {
@@ -13,16 +13,25 @@ interface Props {
   tick: number; // bumped when files change, so statuses follow
   active: string | null; // the run shown in the main area
   onRun: (run: string) => void;
+  onStart: (operation: string) => void; // ▶ on a linked operation: its start form
+  onSettings: () => void; // where operations are linked to the project
 }
 
 const ENDED = ['completed', 'cancelled'];
 type Phase = 'open' | 'ended';
 const pill = (status: string) => (status === 'completed' ? 'pill-completed' : status === 'paused' || status === 'cancelled' ? '' : status === 'in-progress' ? 'pill-in-progress' : 'pill-awaiting-approval');
 
-export function OperationsPanel({ project, tick, active, onRun }: Props) {
+export function OperationsPanel({ project, tick, active, onRun, onStart, onSettings }: Props) {
   const [runs, setRuns] = useState<OperationRun[]>([]);
   const [operationRunsError, setOperationRunsError] = useState('');
   const [chosen, setChosen] = useState<Phase | null>(null); // null: the tab follows the runs
+  const [linked, setLinked] = useState<Operation[] | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api.projectOperations(project).then((items) => { if (live) setLinked(items); }).catch(() => { if (live) setLinked([]); });
+    return () => { live = false; };
+  }, [project, tick]);
 
   useEffect(() => {
     let live = true;
@@ -59,6 +68,29 @@ export function OperationsPanel({ project, tick, active, onRun }: Props) {
   return (
     <section className="ops-side" aria-label={t('Operations')}>
       <h3 className="pp-card-title">{t('Operations')}</h3>
+      {linked && (
+        <div className="ops-linked" aria-label={t('Operations of this project')}>
+          {linked.length ? (
+            <ul>
+              {linked.map((op) => {
+                const ready = !op.check.errors.length && !op.check.warnings.length;
+                return (
+                  <li key={op.id} className="ops-linked-row">
+                    <span className="ops-linked-text">
+                      <span className="ops-side-name">{op.name}</span>
+                      <span className={`small ${ready ? 'muted' : 'warn-text'}`}>{ready ? t('Ready to start') : t('{n} to fix before starting', { n: op.check.errors.length + op.check.warnings.length })}</span>
+                    </span>
+                    <button type="button" className="icon-btn ops-linked-start" onClick={() => onStart(op.id)} title={t('Start {name}', { name: op.name })}
+                      aria-label={t('Start {name}', { name: op.name })}><IconPlay size={16} /></button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="muted small ops-side-empty">{t('No operation linked to this project.')} <button type="button" className="link small" onClick={onSettings}>{t('Link one in Project settings')}</button></p>
+          )}
+        </div>
+      )}
       {operationRunsError && <p className="error small ops-side-empty" role="alert">{t('Could not load executions: {error}', { error: operationRunsError })}</p>}
       <div className="ops-phases">
         <ListTabs<Phase> label={t('Operations')} value={tab} onChange={setChosen} tabs={[

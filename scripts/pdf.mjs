@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { markdownToHtml, escHtml } from './lib/markdown.mjs';
-import { applyDiagramImages, diagramSources, photographDiagrams } from './lib/diagram-images.mjs';
+import { applyDiagramImages, diagramSources, inlineMathGraphs, photographDiagrams } from './lib/diagram-images.mjs';
 import { DEFAULT_STYLE, fillVars, hasFooter, hasHeader, styleFor } from './lib/doc-style.mjs';
 
 export { markdownToHtml };
@@ -54,8 +54,12 @@ th { background: ${s.table.header}; color: ${s.table.headerText}; text-align: le
 th, td { border: 1px solid ${s.table.border}; padding: 4px 6px; vertical-align: top; }
 tr { page-break-inside: avoid; }
 code { background: #f2f2f2; padding: 0 3px; }
-blockquote { border-left: 3px solid ${s.accent}; margin: 6pt 0; padding: 2pt 8pt; color: #333; }
+blockquote { border-left: 3px solid ${s.accent}; border-radius: 0 6pt 6pt 0; background: #f5f5f4; margin: 6pt 0; padding: 6pt 10pt; break-inside: avoid; }
+blockquote > :last-child { margin-bottom: 0; }
 img.diagram { display: block; max-width: 100%; height: auto; margin: 8pt 0; }
+.math-formulas { list-style: none; margin: -4pt 0 8pt; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4pt 14pt; break-before: avoid; }
+.math-formulas li { display: flex; align-items: center; gap: 4pt; margin: 0; }
+.math-formula-key { width: 8pt; height: 8pt; border-radius: 2pt; }
 .md-kpis { display: flex; flex-wrap: wrap; gap: 6pt; margin: 6pt 0 8pt; page-break-inside: avoid; }
 .md-kpi { flex: 1 1 110pt; display: flex; flex-direction: column; padding: 5pt 8pt; border: 1px solid ${s.table.border}; border-radius: 5pt; }
 .md-kpi-label, .md-kpi-note { font-size: 0.82em; color: #555; }
@@ -73,7 +77,7 @@ img.diagram { display: block; max-width: 100%; height: auto; margin: 8pt 0; }
 export async function renderHtml(md, title, { style = DEFAULT_STYLE, vars = {}, browser = null } = {}) {
   const v = { title, ...vars };
   const mark = style.watermark.text ? `<div class="watermark"><span>${escHtml(fillVars(style.watermark.text, v))}</span></div>` : '';
-  let body = markdownToHtml(md);
+  let body = inlineMathGraphs(markdownToHtml(md));
   const diagrams = diagramSources(body);
   // Each diagram becomes one picture. A failure leaves that block as code.
   if (browser && diagrams.length) body = applyDiagramImages(body, await photographDiagrams(diagrams, browser));

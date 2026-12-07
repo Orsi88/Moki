@@ -1,18 +1,20 @@
-// A ```kpi or ```steps fence stays one block in the formatted editor and shows as the card it makes (the same card
-// as the reading view and the chat, drawn by scripts/lib/md-blocks.mjs through the main process). Edit opens its
-// lines as plain text; the file keeps the fence exactly as written.
+// A ```kpi, ```steps or ```chart fence stays one block in the formatted editor and shows as the card it makes (the
+// same card as the reading view and the chat: kpi and steps drawn by scripts/lib/md-blocks.mjs through the main
+// process, a chart then drawn by chat-charts.ts). Edit opens its lines as plain text; the file keeps the fence
+// exactly as written.
 
 import { useEffect, useRef, useState } from 'react';
 import { Node, mergeAttributes, type MarkdownToken } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { api } from '../api';
 import { t } from '../i18n';
+import { dressCharts } from '../chat-charts';
 import { IconCheck, IconEdit } from './Icons';
 
-type CardLang = 'kpi' | 'steps';
-const cardLang = (value: unknown): CardLang => (value === 'steps' ? 'steps' : 'kpi');
+type CardLang = 'kpi' | 'steps' | 'chart';
+const cardLang = (value: unknown): CardLang => (value === 'steps' || value === 'chart' ? value : 'kpi');
 const fence = (lang: CardLang, body: string) => '```' + lang + '\n' + body.replace(/\s+$/, '') + '\n```';
-const CARD_FENCE = /^```(kpi|steps)[^\n]*\r?\n([\s\S]*?)\r?\n```/;
+const CARD_FENCE = /^```(kpi|steps|chart)[^\n]*\r?\n([\s\S]*?)\r?\n```/;
 
 function CardFenceView({ node, updateAttributes, selected }: ReactNodeViewProps) {
   const lang = cardLang(node.attrs.lang);
@@ -21,6 +23,7 @@ function CardFenceView({ node, updateAttributes, selected }: ReactNodeViewProps)
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(body);
   const box = useRef<HTMLTextAreaElement>(null);
+  const card = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let gone = false;
@@ -28,12 +31,14 @@ function CardFenceView({ node, updateAttributes, selected }: ReactNodeViewProps)
     return () => { gone = true; };
   }, [lang, body]);
   useEffect(() => { if (editing) box.current?.focus(); }, [editing]);
+  // A chart comes from the main process as its code block; it is drawn here, as in the chat.
+  useEffect(() => { if (lang === 'chart' && !editing && card.current) dressCharts(card.current); }, [html, lang, editing]);
 
   const done = () => {
     setEditing(false);
     if (draft !== body) updateAttributes({ body: draft.replace(/\s+$/, '') });
   };
-  const name = lang === 'kpi' ? t('Indicators') : t('Steps');
+  const name = lang === 'kpi' ? t('Indicators') : lang === 'chart' ? t('Data chart') : t('Steps');
 
   return (
     <NodeViewWrapper className={`card-fence${selected ? ' on' : ''}${editing ? ' editing' : ''}`} data-card={lang}>
@@ -48,7 +53,7 @@ function CardFenceView({ node, updateAttributes, selected }: ReactNodeViewProps)
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) { event.preventDefault(); done(); } }} />
         // The main process escapes everything in the block (markdown.mjs), as in every other rendered Markdown.
-        : <div className="card-fence-card" contentEditable={false} dangerouslySetInnerHTML={{ __html: html }} onDoubleClick={() => { setDraft(body); setEditing(true); }} />}
+        : <div ref={card} className="card-fence-card" contentEditable={false} dangerouslySetInnerHTML={{ __html: html }} onDoubleClick={() => { setDraft(body); setEditing(true); }} />}
     </NodeViewWrapper>
   );
 }
@@ -85,7 +90,7 @@ export const CardFence = Node.create({
   markdownTokenizer: {
     name: 'cardFence',
     level: 'block',
-    start: (src) => src.search(/```(?:kpi|steps)(?:\s|\r|\n)/),
+    start: (src) => src.search(/```(?:kpi|steps|chart)(?:\s|\r|\n)/),
     tokenize: (src) => {
       const match = CARD_FENCE.exec(src);
       if (!match) return undefined;

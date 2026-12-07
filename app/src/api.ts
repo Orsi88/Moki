@@ -29,6 +29,7 @@ export interface ProjectDefault { kind: 'activity' | 'agent' | 'skill' | 'operat
 export interface ProjectSummary {
   id: string; name: string; description: string; onboardingStatus: string; deliverableLanguage: string; runs: number; openRuns: number;
   repository: string; // folder linked to the project ('' when none)
+  linkElsewhere?: { path: string; machine: string }; // linked on another computer only (a workspace in a synced folder)
   linkedSkills: string[]; // global skills this project uses, by name
   starter: Starter;
   tags: string[]; // tag ids
@@ -42,11 +43,14 @@ export interface ProjectSummary {
 export interface Tag { id: string; name: string; color: string; description: string }
 export interface SharedSource { project: string; name: string; whole: boolean; paths: string[] }
 export interface FileHit { project: string; projectName: string; path: string; snippet: string; line: number; tags: string[] }
+// A copy a sync app (Google Drive...) left next to a workspace file both computers changed (desktop/workspace-sync.ts).
+export interface SyncConflict { file: string; copy: string; fileAt: string; copyAt: string }
 export type FolderOffer = { folder: string; name: string; project?: ProjectSummary };
 export interface SearchResult { projects: ProjectSummary[]; files: FileHit[]; truncated: boolean }
 export interface ContextChoice { own: string[]; shared: { tag: Tag; sources: SharedSource[] }[] }
 // A workspace, like an Obsidian vault: a folder with its own projects, tags and settings.
-export interface WorkspaceInfo { id: string; name: string; path: string; isDefault: boolean; missing: boolean; projects: number }
+// busy: an answer is still coming or a terminal is still open there (it keeps running after switching workspace).
+export interface WorkspaceInfo { id: string; name: string; path: string; isDefault: boolean; missing: boolean; projects: number; busy?: boolean }
 // How a new project starts: with the QA context files, or blank (the AI interviews and proposes a plan).
 export type Starter = 'qa' | 'blank' | 'minimal';
 // The AI's recommendation for a blank project (plan.json), reviewed in "Set up project".
@@ -101,7 +105,11 @@ export type PdfChange =
   | { op: 'delete-pages'; pages: number[] }
   | { op: 'move-page'; page: number; to: number }
   | { op: 'insert-blank'; at: number }
-  | { op: 'set-info'; title: string; author: string };
+  | { op: 'set-info'; title: string; author: string }
+  | { op: 'draw'; shapes: PdfShape[] };
+// A drawing on a page (desktop/pdfcraft.ts): points from the page's top-left as displayed, in PDF points.
+export type PdfDrawKind = 'pen' | 'marker' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'text';
+export interface PdfShape { kind: PdfDrawKind; page: number; points: number[][]; color: string; width: 1 | 2 | 3; text?: string }
 export interface CraftOption { file: string; size: number; url: string }
 export interface CraftDownloadInfo { id: string; label: string; tag: string; page: string; options: CraftOption[] } // options[0] is the recommended file
 export interface InboxFile { name: string; size: number; modified: string }
@@ -116,7 +124,9 @@ export interface TreeNode {
   partial?: boolean; // the tree's size limit was reached before this folder's content
   run?: { status: string; skill: string; currentStep: string; title?: string } & RunOrigin;
   mcp?: string; // MCP server row: where it is configured
-  linked?: string; // the linked folder (path "@folder", shown live): its full path on this computer
+  linked?: string; // a linked folder (path "@folder" for the main one, "@<name>" for the others, shown live): its full path
+  away?: string; // a linked folder not on this computer: the computer it was linked on ('' when unknown)
+  mainFolder?: boolean; // the main linked folder: the AI starts there
 }
 
 export type FileContent =
@@ -459,6 +469,12 @@ export const api = {
   chooseWorkspaceLocation: () => call<string | null>('chooseWorkspaceLocation'),
   createWorkspace: (name: string, location?: string | null) => call<WorkspaceInfo>('createWorkspace', name, location ?? null),
   openWorkspaceFolder: () => call<WorkspaceInfo | null>('openWorkspaceFolder'),
+  driveLocation: () => call<{ parent: string | null; mode: 'mirror' | 'stream' | null; drive: string | null }>('driveLocation'),
+  createWorkspaceInDrive: (name: string) => call<WorkspaceInfo>('createWorkspaceInDrive', name),
+  workspacePresence: () => call<{ machine: string; at: string } | null>('workspacePresence'),
+  claimWorkspace: () => call<boolean>('claimWorkspace'),
+  workspaceConflicts: () => call<SyncConflict[]>('workspaceConflicts'),
+  resolveConflict: (copy: string, keep: 'file' | 'copy') => call<boolean>('resolveConflict', copy, keep),
   renameWorkspace: (id: string, name: string) => call<WorkspaceInfo>('renameWorkspace', id, name),
   forgetWorkspace: (id: string) => call<boolean>('forgetWorkspace', id),
   createProject: (name: string, starter: Starter, folder?: string, tags: string[] = []) => call<ProjectSummary & { backup?: string }>('createProject', name, starter, folder ?? null, tags),
@@ -486,7 +502,7 @@ export const api = {
   // Open a project from a folder: the project already linked to it, or the folder and a suggested name (null: cancelled).
   pickFolder: () => call<FolderOffer | null>('pickFolder'),
   openedFolder: () => call<FolderOffer | null>('openedFolder'),
-  openInEditor: (project: string, tool: string) => call<boolean>('openInEditor', project, tool),
+  openInEditor: (project: string, tool: string, folder = '@folder') => call<boolean>('openInEditor', project, tool, folder),
   openFileInIde: (project: string, path: string, line: number, tool?: string) => call<string>('openFileInIde', project, path, line, tool),
   skills: () => call<SkillInfo[]>('skills'),
   // Favorites first (a stable sort keeps the order of the rest).
@@ -590,7 +606,9 @@ export const api = {
   setPdfNotes: (project: string, path: string, notes: PdfNote[]) => call<PdfNote[]>('setPdfNotes', project, path, notes),
   // path: where the change was saved (a "-edited" copy for files in inbox/ and for page edits).
   pdfChange: (project: string, path: string, change: PdfChange) => call<{ path: string; comments: PdfComment[] }>('pdfChange', project, path, change),
-  linkRepository: (project: string) => call<(ProjectSummary & { backup?: string }) | null>('linkRepository', project),
+  linkRepository: (project: string, folder?: string) => call<(ProjectSummary & { backup?: string }) | null>('linkRepository', project, folder ?? null),
+  unlinkFolder: (project: string, folder: string) => call<ProjectSummary>('unlinkFolder', project, folder),
+  makeMainFolder: (project: string, folder: string) => call<ProjectSummary>('makeMainFolder', project, folder),
   openLinkedFolder: (project: string) => call<boolean>('openLinkedFolder', project),
   launch: (req: LaunchRequest) => call<LaunchResult>('launch', req),
   invokeInTerminal: (req: LaunchRequest, terminalId: string) => call<{ prepared: boolean; prompt: string }>('invokeInTerminal', req, terminalId),
@@ -618,6 +636,9 @@ export const api = {
   deleteOperation: (id: string) => call<boolean>('deleteOperation', id),
   projectOperations: (project: string) => call<Operation[]>('projectOperations', project),
   setProjectOperations: (project: string, ids: string[]) => call<string[]>('setProjectOperations', project, ids),
+  exportOperation: (id: string) => call<{ path: string; agents: number } | null>('exportOperation', id),
+  importOperationPick: () => call<{ id: string; name: string; exists: boolean; agents: { name: string; status: 'new' | 'same' | 'different' }[] } | null>('importOperationPick'),
+  importOperationApply: (mode: 'replace' | 'copy') => call<{ id: string; kept: string[] }>('importOperationApply', mode),
   operationPlan: (project: string, id: string) => call<OperationPlan>('operationPlan', project, id),
   startOperation: (project: string, id: string, req: { tools: Record<string, string>; answers: OperationAnswer[]; context: string }) => call<OperationRun>('startOperation', project, id, req),
   operationRuns: (project: string) => call<OperationRun[]>('operationRuns', project),

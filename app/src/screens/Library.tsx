@@ -305,7 +305,7 @@ export function Library({ onBack, backLabel, embedded = false, onCreate, creatin
                 </div>
               </div>
               <div className="row-actions">
-                <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { void duplicate(); }} title={t('Copy to your library to customize it')}><IconCopy size={15} /> {t('Duplicate')}</button>
+                <button aria-label={t('Duplicate')} type="button" className="icon-btn" disabled={busy} onClick={() => { void duplicate(); }} title={t('Copy to your library to customize it')}><IconCopy size={16} /></button>
                 {detail.source === 'custom' && !editing && <button type="button" className="btn btn-ghost btn-sm" disabled={profileDirty} onClick={() => setEditing(true)} title={t('Edit the whole file, frontmatter included')}><IconEdit size={15} /> {t('Edit file')}</button>}
                 {detail.source === 'custom' && <button type="button" className="icon-btn" disabled={busy} onClick={() => { void remove(); }} title={t('Delete this agent')}><IconTrash size={17} /></button>}
                 {onCreate && <AddButton title={t('Create agent')} pressed={creating} onClick={onCreate} />}

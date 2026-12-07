@@ -602,7 +602,7 @@ function ChatMarkdown({ text, project, live, onLink, answer, onReply, onSave }: 
     dressActions(box.current, answer, canReply ? (text) => reply.current?.(text) : null);
     dressPictures(box.current, save.current ? (path) => save.current?.(path) ?? Promise.resolve({ ok: false, text: '' }) : null);
   }, [html, live, answer, canReply]);
-  return html ? <div ref={box}><MarkdownBody html={html} className="chat-markdown" onClick={(e) => {
+  return html ? <div ref={box}><MarkdownBody html={html} className="chat-markdown" charts={false} onClick={(e) => {
     const anchor = (e.target as Element).closest('a');
     if (anchor) { e.preventDefault(); const href = anchor.getAttribute('href'); if (href) onLink(href); }
   }} /></div> : <p className="chat-user-text">{text}</p>;

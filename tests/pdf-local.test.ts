@@ -98,3 +98,34 @@ test('an area (a dragged rectangle) is drawn light with a border, so the text un
     assert.doesNotMatch(appearance(1), / S$/); // a text highlight stays as it was
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a drawing is written as standard annotations with their appearance, where it was drawn, and the eraser takes one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'moki-pdf-draw-'));
+  try {
+    writeFileSync(join(dir, 'doc.pdf'), smallPdf(['Requisito de login', 'Segunda pagina']));
+    const apply = async (change: PdfChange | null) => toComments((await runPdfLocal(pdfScript('doc.pdf', change, 'ana'), dir)).at(-1));
+    const list = await apply({ op: 'draw', shapes: [
+      { kind: 'pen', page: 1, points: [[100, 100], [120, 110], [140, 100]], color: 'blue', width: 2 },
+      { kind: 'marker', page: 1, points: [[72, 92], [230, 92]], color: 'yellow', width: 2 },
+      { kind: 'arrow', page: 1, points: [[300, 300], [400, 200]], color: 'red', width: 3 },
+      { kind: 'rect', page: 2, points: [[50, 60], [150, 120]], color: 'green', width: 1 },
+      { kind: 'ellipse', page: 2, points: [[200, 200], [260, 240]], color: 'purple', width: 2 },
+      { kind: 'text', page: 2, points: [[60, 300]], color: 'red', width: 2, text: 'Revisar ação\nsegunda linha' },
+    ] });
+    assert.deepEqual(list.map((c) => [c.page, c.type]), [[1, 'Ink'], [1, 'Ink'], [1, 'Line'], [2, 'Square'], [2, 'Circle'], [2, 'FreeText']]);
+    // Where it was drawn (points from the top-left), the stroke around it.
+    const [pen, , arrow, rect, , text] = list;
+    assert.ok(pen.rect && pen.rect[0] < 100 && pen.rect[1] < 100 && pen.rect[2] > 140 && pen.rect[3] > 110 && pen.rect[3] < 120, JSON.stringify(pen.rect));
+    assert.ok(rect.rect && Math.abs(rect.rect[0] - 47) < 1 && Math.abs(rect.rect[3] - 123) < 1, JSON.stringify(rect.rect));
+    assert.ok(arrow.rect && arrow.rect[2] > 400, 'the arrow head is inside its box');
+    assert.equal(text.contents, 'Revisar ação\nsegunda linha');
+    assert.equal(pen.color, '#4a8ff0');
+    // Every drawing carries an appearance, so every viewer draws it.
+    const doc = await PDFDocument.load(readFileSync(join(dir, 'doc.pdf')));
+    const annots = doc.getPages().flatMap((p) => p.node.Annots()?.asArray().map((r) => doc.context.lookup(r) as PDFDict) ?? []);
+    assert.equal(annots.length, 6);
+    assert.ok(annots.every((a) => a.lookup(PDFName.of('AP')) instanceof PDFDict));
+    const after = await apply({ op: 'delete', id: arrow.id });
+    assert.deepEqual(after.map((c) => c.type), ['Ink', 'Ink', 'Square', 'Circle', 'FreeText']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

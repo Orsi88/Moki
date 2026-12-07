@@ -31,7 +31,7 @@ import { chatTabPrefix, isChatTab } from '../chat-tabs';
 import { UsageStatus } from '../components/UsageStatus';
 import { TagPicker } from '../components/TagPicker';
 import { SearchPanel } from '../components/SearchPanel';
-import { IconBroom, IconChat, IconChevron, IconCode, IconCopy, IconDownload, IconEdit, IconExternal, IconEyeOff, IconFile, IconFolder, IconGraph, IconMore, IconMoveTo, IconPlay, IconPlus, IconSliders, IconStar, IconTerminal, IconTrash, IconX } from '../components/Icons';
+import { IconBroom, IconChat, IconLink, IconChevron, IconCode, IconCopy, IconDownload, IconEdit, IconExternal, IconEyeOff, IconFile, IconFolder, IconGraph, IconMore, IconMoveTo, IconPlay, IconPlus, IconSliders, IconStar, IconTerminal, IconTrash, IconX } from '../components/Icons';
 import { MoveNoteDialog } from '../components/MoveNoteDialog';
 import { NewEntryDialog } from '../components/NewEntryDialog';
 import { favoriteNotes, hideProject, isFavorite, renameRecentFile, retitleNote, setFavorite, touchRecentFile, touchRecentProject } from '../side-menu';
@@ -65,6 +65,7 @@ interface Tab { path: string; content: FileContent; draft: string; mode: DocMode
 interface TermTab extends TerminalRef { running: boolean }
 
 // The picture above the project name when nothing is open.
+const LINKED_MAIN = '@folder'; // the main linked folder in a project's paths (desktop/service.ts)
 const THINKING_CAT = `./${encodeURIComponent('Thoughtful Pixel Cat at Work.png')}`;
 
 const textOf = (c: FileContent): string => (c.kind === 'markdown' || c.kind === 'text' ? c.text : '');
@@ -153,6 +154,7 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<{ text: string; success?: boolean } | null>(startNotice ? { text: startNotice, success: true } : null);
+  const [awayDismissed, setAwayDismissed] = useState(false); // "linked on another computer" closed for this visit
   // A notice about something done that shows on its own (a request pasted into the conversation): it goes away by itself.
   const flash = (text: string, success = false) => {
     setNotice({ text, success });
@@ -764,7 +766,7 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
   };
   const treeProps = {
     tagColors: colorsOf, activePath: activeTerm || graphFocus ? null : active, onOpen: openFromTree, expanded,
-    onNewNote: () => setNote({ path: null }), onMenu: openItemMenu, favorites, onIde: openIde, noteTitles, onReceive: dropOnFolder,
+    onNewNote: () => setNote({ path: null }), onMenu: openItemMenu, favorites, onIde: openIde, onRelink: (folder: string) => linkFolder(folder), noteTitles, onReceive: dropOnFolder,
     renaming, onRenameStart: startRename, onRename: renameItem, onRenameEnd: () => setRenaming(null), focusPath, onFocused: () => setFocusPath(null),
     selected: selection, onClearSelection: () => setSelection(new Set()),
     onSelect: (p: string) => setSelection((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; }),
@@ -778,15 +780,15 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
   ], [tree]);
   // "Open in the IDE" (the linked folder): straight in with one IDE installed, a menu with more (the default AI first).
   const [ideCompanion, setIdeCompanion] = useState(false);
-  const [ideMenu, setIdeMenu] = useState<{ left: number; top: number } | null>(null);
+  const [ideMenu, setIdeMenu] = useState<{ left: number; top: number; folder: string } | null>(null);
   const editors = tools.filter((x) => x.kind === 'editor' && x.available).sort((a, b) => Number(b.id === defaultTool()) - Number(a.id === defaultTool()));
-  const runIde = (tool: string) => {
+  const runIde = (tool: string, folder = ideMenu?.folder ?? '@folder') => {
     setIdeMenu(null);
-    api.openInEditor(project.id, tool).catch((e: Error) => setError(e.message));
+    api.openInEditor(project.id, tool, folder).catch((e: Error) => setError(e.message));
   };
-  function openIde(at: { left: number; top: number }) {
+  function openIde(at: { left: number; top: number }, folder: string) {
     if (!editors.length) { setError(t('No IDE found on this computer: install VS Code or Cursor (Settings › My AIs).')); return; }
-    if (editors.length === 1) runIde(editors[0].id); else setIdeMenu({ left: Math.min(at.left, window.innerWidth - 240), top: at.top });
+    if (editors.length === 1) runIde(editors[0].id, folder); else setIdeMenu({ left: Math.min(at.left, window.innerWidth - 240), top: at.top, folder });
   }
   const isNote = (path: string) => /^notes\/[^/]+\.md$/.test(path);
   // Context and Notes are what "Use in the terminal" sends (the service checks it again).
@@ -918,9 +920,10 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
   }, []);
 
   // Links a folder of this machine (chosen in the native dialog). Its AI settings are backed up inside it (.moki-backup/).
-  const linkFolder = () => {
+  // Several folders: the first one is the main one, the next ones go beside it; folder: one linked on another computer.
+  const linkFolder = (folder?: string) => {
     setError(''); setNotice(null);
-    api.linkRepository(project.id).then((r) => {
+    api.linkRepository(project.id, folder).then((r) => {
       if (!r) return;
       onProjectChanged(); loadTree();
       setNotice({ text: linkedNotice(r), success: true });
@@ -1093,7 +1096,7 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
         onPlay={() => setLaunch({})}
         onTerminal={openTermMenu}
         onFolder={() => { void api.openFolder(project.id); }}
-        onLink={linkFolder}
+        onLink={() => linkFolder()}
         onRefresh={() => { loadTree(); setRefreshKey((k) => k + 1); }}
         onPanel={() => setSidebarOpen(sidebarCollapsed)}
         sidebarCollapsed={sidebarCollapsed}
@@ -1118,6 +1121,8 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
           <button type="button" className="project-switch" onClick={goHome} title={t('Switch project')}>{project.name}</button>
           <button type="button" className="icon-btn sidebar-more" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openItemMenu(null, { left: r.left, top: r.bottom + 2 }); }}
             title={t('Project folder options')} aria-label={t('Project folder options')} aria-haspopup="menu"><IconMore size={16} /></button>
+          <button type="button" className="icon-btn sidebar-link" onClick={() => linkFolder()} title={t('Link a folder of this computer (code or documents) to the project')}
+            aria-label={t('Link a folder of this computer (code or documents) to the project')}><IconLink size={16} /></button>
           <button type="button" className="icon-btn sidebar-hide" onClick={hideThis} title={t('Hide from Moki')} aria-label={t('Hide from Moki')}><IconEyeOff size={16} /></button>
         </div>
         <div className="sidebar-tags" title={t('Projects and files with the same tag share their context with this project')}>
@@ -1212,6 +1217,15 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
               onClose={() => { const loose = note.loose; setNote(null); loadTree(); if (loose) document.querySelector<HTMLElement>('.ribbon .ribbon-note')?.focus(); }} />
           </div>
         )}
+        {project.linkElsewhere && !project.repository && !awayDismissed && (
+          <div className="error-bar info-bar" role="status">
+            <span>{project.linkElsewhere.machine
+              ? t('The folder {name} was linked on {machine} ({path}). It is not on this computer yet.', { name: project.linkElsewhere.path.split(/[\\/]/).pop() ?? '', machine: project.linkElsewhere.machine, path: project.linkElsewhere.path })
+              : t('The folder {name} was linked on another computer ({path}). It is not on this computer yet.', { name: project.linkElsewhere.path.split(/[\\/]/).pop() ?? '', path: project.linkElsewhere.path })}</span>
+            <button type="button" className="btn btn-sm" onClick={() => linkFolder(LINKED_MAIN)}>{t('Choose the folder on this computer')}</button>
+            <button type="button" className="icon-btn" aria-label={t('Close')} onClick={() => setAwayDismissed(true)}><IconX size={14} /></button>
+          </div>
+        )}
         {notice && <div className={`error-bar info-bar${notice.success ? ' success' : ''}`} role="status">{notice.text}<button type="button" className="icon-btn" onClick={() => setNotice(null)}><IconX size={14} /></button></div>}
         {error && <div className="error-bar">{error}<button type="button" className="icon-btn" onClick={() => setError('')}><IconX size={14} /></button></div>}
         <div ref={panesBox} className={`panes arr-${board.arrangement}`} style={{ '--split-x': `${board.split.x}%`, '--split-y': `${board.split.y}%` } as CSSProperties}>
@@ -1271,7 +1285,7 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
             onLaunch={openCall} onPin={pinActivity} onRun={showActivity} onResume={(id) => setLaunch({ activity: 'resume', run: id })}
             onDismissLaunch={(id) => setActivityLaunches((items) => items.filter((item) => item.id !== id))} />
         )}
-        operations={<OperationsPanel project={project.id} tick={opsTick} active={opView?.id ?? null} onRun={showOperationRun} />} />
+        operations={<OperationsPanel project={project.id} tick={opsTick} active={opView?.id ?? null} onRun={showOperationRun} onStart={startOperationForm} onSettings={() => setShowSetup(true)} />} />
       </>}
 
       {dropping && <div className="drop-veil" role="status">{t('Drop to keep the files in this project')}</div>}
@@ -1332,8 +1346,23 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
             </>}
             {itemMenu.path === '' && <>
               <li><button type="button" role="menuitem" onClick={() => { setItemMenu(null); setShowSetup(true); }}><IconSliders size={15} /> {t('Project settings')}</button></li>
+              <li><button type="button" role="menuitem" onClick={() => { setItemMenu(null); linkFolder(); }}><IconLink size={15} /> {t('Link a folder…')}</button></li>
               <li className="ws-menu-sep" />
             </>}
+            {(() => {
+              // A linked folder's row: stop showing it (nothing is deleted), or make it the main one (where the AI starts).
+              const folder = tree.find((n) => n.linked && n.path === itemMenu.path);
+              if (!folder) return null;
+              const change = (fn: () => Promise<unknown>) => { setItemMenu(null); fn().then(() => { onProjectChanged(); loadTree(); }).catch((e: Error) => setError(e.message)); };
+              return <>
+                {!folder.mainFolder && <li><button type="button" role="menuitem" autoFocus onClick={() => change(() => api.makeMainFolder(project.id, folder.path))}><IconStar size={15} /> {t('Make it the main folder')}</button></li>}
+                {folder.away !== undefined && <li><button type="button" role="menuitem" onClick={() => { setItemMenu(null); linkFolder(folder.path); }}><IconLink size={15} /> {t('Choose here')}</button></li>}
+                <li><button type="button" role="menuitem" onClick={() => change(async () => {
+                  if (await confirmDialog(t('Unlink {name}? The folder and its files stay on this computer.', { name: folder.name }))) await api.unlinkFolder(project.id, folder.path);
+                })}><IconX size={15} /> {t('Unlink the folder')}</button></li>
+                <li className="ws-menu-sep" />
+              </>;
+            })()}
             {itemMenu.path === 'runs' && <>
               <li><button type="button" role="menuitem" autoFocus onClick={() => { setItemMenu(null); setHudson(true); }}><IconBroom size={15} /> {t('Organize with Hudson')}</button></li>
               <li className="ws-menu-sep" />

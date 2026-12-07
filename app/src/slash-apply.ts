@@ -6,6 +6,8 @@ const EXCALIDRAW_STARTER = JSON.stringify({
   type: 'excalidraw', version: 2, source: 'moki', elements: [],
   appState: { viewBackgroundColor: '#ffffff' }, files: {},
 }, null, 2);
+const MATH3D_STARTER = '{"view":{"3d":true,"x":[-3,3],"y":[-3,3],"z":[-3,3],"camera":{"turn":-35,"tilt":25,"zoom":1}},\n "objects":[\n  {"id":"s","type":"surface","expr":"x^2/3 - y^2/3"}\n ]}';
+const MATH_STARTER = '{"view":{"x":[-10,10],"y":[-6,6],"grid":true,"axes":true},\n "objects":[\n  {"id":"f","type":"function","expr":"x^2 - 3"}\n ]}';
 
 export interface SlashPhrases { link: string; cols: [string, string, string] }
 
@@ -49,6 +51,8 @@ export function applySlash(source: string, from: number, to: number, id: string,
     case 'code': return insert(`${atLineStart ? '' : '\n'}\`\`\`\n\n\`\`\`\n`);
     case 'diagram': return fence('mermaid', MERMAID_STARTER);
     case 'drawing': return fence('excalidraw', EXCALIDRAW_STARTER);
+    case 'math': return fence('math', MATH_STARTER);
+    case 'math3d': return fence('math', MATH3D_STARTER);
     case 'table': {
       const cols = phrases.cols;
       return insert(`${atLineStart ? '' : '\n'}| ${cols.join(' | ')} |\n| --- | --- | --- |\n|  |  |  |\n`);

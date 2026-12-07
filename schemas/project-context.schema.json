@@ -41,9 +41,11 @@
         "required": ["name"],
         "properties": {
           "name": { "type": "string" },
-          "localPath": { "type": "string" },
+          "localPath": { "type": "string", "description": "The folder on the computer that linked it last (older versions read only this)." },
+          "localPaths": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The folder on each computer, by computer name, for a workspace kept in a synced folder; \"other\" holds a path recorded before computers were named." },
           "purpose": { "type": "string" },
           "writeAllowed": { "type": "boolean", "description": "Whether skills may propose changes in this repository (each change still needs approval)." },
+          "alsoLinked": { "type": "boolean", "description": "Set by the desktop app: another folder linked beside the main one, shown live in the tree as @<name> and opened in the IDE; the AI starts in the main one." },
           "linkedFolder": { "type": "boolean", "description": "Set by the desktop app's \"Choose my folder\": the folder the project is linked to. Linking only records it here and backs up its AI settings; nothing in the folder changes." }
         }
       }

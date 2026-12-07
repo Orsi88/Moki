@@ -14,6 +14,15 @@ export interface PdfStep { tool: string; args: Record<string, unknown> }
 // rect: where it is on its page, [x0, y0, x1, y1] in points from the top-left of the page as displayed.
 export interface PdfComment { id: string; page: number; type: string; author: string | null; contents: string | null; color: string | null; rect: number[] | null; replies: PdfComment[] }
 export interface PdfMark { page: number; quads: number[][] } // quads: 8 numbers each, points from the page's top-left
+// A drawing on a page ("Draw"): points from the page's top-left as displayed, like quads. pen and marker are free strokes;
+// line, arrow, rect and ellipse go from the first point to the second; text is written from its one point.
+export type PdfDrawKind = 'pen' | 'marker' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'text';
+export interface PdfShape { kind: PdfDrawKind; page: number; points: number[][]; color: string; width: 1 | 2 | 3; text?: string }
+export const PDF_DRAW_KINDS: PdfDrawKind[] = ['pen', 'marker', 'line', 'arrow', 'rect', 'ellipse', 'text'];
+// The annotation types a drawing is saved as: the eraser takes only these.
+export const PDF_DRAWING_TYPES = ['Ink', 'Line', 'Square', 'Circle', 'FreeText'];
+const MAX_SHAPES = 200;
+const MAX_POINTS = 5000;
 export type PdfChange =
   | { op: 'highlight'; page: number; find: string; all: boolean; contents?: string; color: string }
   | { op: 'highlight'; marks: PdfMark[]; contents?: string; color: string; area?: boolean } // area: a dragged rectangle, drawn light with a border
@@ -24,7 +33,8 @@ export type PdfChange =
   | { op: 'delete-pages'; pages: number[] }
   | { op: 'move-page'; page: number; to: number } // one page: page_move with several gives surprising orders
   | { op: 'insert-blank'; at: number }
-  | { op: 'set-info'; title: string; author: string };
+  | { op: 'set-info'; title: string; author: string }
+  | { op: 'draw'; shapes: PdfShape[] };
 
 // Changes to the document itself (not its comments): never saved over the file they came from.
 export const isPageEdit = (c: PdfChange): boolean => ['rotate-pages', 'delete-pages', 'move-page', 'insert-blank', 'set-info'].includes(c.op);
@@ -47,6 +57,7 @@ export function pdfScript(file: string, change: PdfChange | null, author: string
   else if (change?.op === 'delete-pages') steps.push({ tool: 'page_delete', args: { doc, pages: change.pages } });
   else if (change?.op === 'move-page') steps.push({ tool: 'page_move', args: { doc, pages: [change.page], to: change.to } });
   else if (change?.op === 'insert-blank') steps.push({ tool: 'page_insert_blank', args: { doc, at: change.at } });
+  else if (change?.op === 'draw') for (const s of change.shapes) steps.push({ tool: 'draw_add', args: { doc, author, ...s } });
   else if (change?.op === 'set-info') steps.push(
     { tool: 'doc_set_info', args: { doc, key: 'Title', value: change.title } },
     { tool: 'doc_set_info', args: { doc, key: 'Author', value: change.author } });
@@ -100,6 +111,21 @@ export function parsePdfChange(raw: unknown): PdfChange {
     case 'move-page': return { op: 'move-page', page: page(r.page), to: page(r.to) };
     case 'insert-blank': return { op: 'insert-blank', at: page(r.at) };
     case 'set-info': return { op: 'set-info', title: text(r.title, 'title', 0, 1000), author: text(r.author, 'author', 0, 1000) };
+    case 'draw': {
+      if (!Array.isArray(r.shapes) || r.shapes.length < 1 || r.shapes.length > MAX_SHAPES) throw new Error('Invalid drawing.');
+      return { op: 'draw', shapes: r.shapes.map((raw: unknown) => {
+        const s = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+        const kind = s.kind as PdfDrawKind;
+        if (!PDF_DRAW_KINDS.includes(kind)) throw new Error('Invalid drawing.');
+        const pts = Array.isArray(s.points) ? s.points : [];
+        const want = kind === 'pen' || kind === 'marker' ? pts.length >= 2 && pts.length <= MAX_POINTS : kind === 'text' ? pts.length === 1 : pts.length === 2;
+        if (!want || !pts.every((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100000))) throw new Error('Invalid drawing.');
+        const width = s.width === 1 || s.width === 3 ? s.width : 2;
+        const shape: PdfShape = { kind, page: page(s.page), points: (pts as number[][]).map(([x, y]) => [x, y]), color: PDF_COLORS.includes(s.color as string) ? s.color as string : 'red', width };
+        if (kind === 'text') shape.text = text(s.text, 'text', 1, 2000);
+        return shape;
+      }) };
+    }
     default: throw new Error('Unknown change.');
   }
 }

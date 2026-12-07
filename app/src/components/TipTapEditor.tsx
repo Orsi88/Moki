@@ -11,7 +11,7 @@ import { Markdown } from '@tiptap/markdown';
 import { TaskItem } from '@tiptap/extension-task-item';
 import { TaskList } from '@tiptap/extension-task-list';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
-import { EXCALIDRAW_STARTER, MERMAID_STARTER } from '../diagram-source';
+import { EXCALIDRAW_STARTER, MATH3D_STARTER, MATH_STARTER, MERMAID_STARTER, type DiagramLang } from '../diagram-source';
 import { t } from '../i18n';
 import { encodeCommentMarks, readComments, restoreComments, type MdComment } from '../md-comments';
 import { MdCommentMark } from '../md-comment-mark';
@@ -42,7 +42,7 @@ const toEditor = (body: string) => encodeCommentMarks(shieldFrontMatter(body));
 export type TipTapCommand =
   | 'bold' | 'italic' | 'strike' | 'h1' | 'h2' | 'h3'
   | 'list' | 'numbered' | 'checklist' | 'quote' | 'code' | 'codeBlock'
-  | 'divider' | 'link' | 'table' | 'diagram' | 'drawing' | 'slash' | 'mention';
+  | 'divider' | 'link' | 'table' | 'diagram' | 'drawing' | 'math' | 'math3d' | 'slash' | 'mention';
 
 // The selected text, for a comment: where it is in the document and on screen, or why it cannot be commented.
 export interface EditorSelection { from: number; to: number; rect: { left: number; top: number; bottom: number }; why: string }
@@ -312,7 +312,7 @@ const slashAt = (editor: Editor): SlashHit | null => {
 
 const applyCommand = (editor: Editor, name: TipTapCommand) => {
   const chain = editor.chain().focus();
-  const drawing = (lang: 'mermaid' | 'excalidraw', body: string) => chain.insertContent({ type: 'diagramFence', attrs: { lang, body } }).run();
+  const drawing = (lang: DiagramLang, body: string) => chain.insertContent({ type: 'diagramFence', attrs: { lang, body } }).run();
   switch (name) {
     case 'bold': return chain.toggleBold().run();
     case 'italic': return chain.toggleItalic().run();
@@ -339,6 +339,8 @@ const applyCommand = (editor: Editor, name: TipTapCommand) => {
     case 'table': return chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
     case 'diagram': return drawing('mermaid', MERMAID_STARTER);
     case 'drawing': return drawing('excalidraw', EXCALIDRAW_STARTER);
+    case 'math': return drawing('math', MATH_STARTER);
+    case 'math3d': return drawing('math', MATH3D_STARTER);
     case 'slash': return chain.insertContent('/').run();
     case 'mention': return chain.insertContent('@').run();
     default: return false;
@@ -347,6 +349,8 @@ const applyCommand = (editor: Editor, name: TipTapCommand) => {
 
 const SLASH: { id: TipTapCommand; label: string; words: string; glyph: string }[] = [
   { id: 'drawing', label: 'Drawing', words: 'excalidraw desenho drawing', glyph: '✎' },
+  { id: 'math', label: 'Math graph', words: 'math grafico graph funcao function plano cartesiano geometria', glyph: '∿' },
+  { id: 'math3d', label: '3D math graph', words: '3d tridimensional superficie surface espaco space vetor plano', glyph: '⬡' },
   { id: 'diagram', label: 'Diagram', words: 'mermaid diagrama flowchart', glyph: '◇' },
   { id: 'codeBlock', label: 'Code block', words: 'codigo code', glyph: '</>' },
   { id: 'h1', label: 'Large title', words: 'heading title titulo', glyph: 'H1' },

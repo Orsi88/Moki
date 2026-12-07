@@ -125,5 +125,10 @@ export function createConversations(onChange: (dir: string, id: string) => void 
       }
     },
     busy(dir: string) { return [...live].some(([k, entry]) => k.startsWith(`${dir}\0`) && entry.session.busy()); },
+    // Leaving a workspace: the conversations waiting for a message end; one still answering goes on and is saved in
+    // its own project (each one keeps the folder it started in), so switching workspace never cuts an answer.
+    closeIdle() { for (const [k, entry] of live) if (!entry.session.busy()) { entry.session.close(); live.delete(k); } },
+    // The project folders with an answer still coming, for "running" next to their workspace.
+    busyDirs(): string[] { return [...new Set([...live].filter(([, e]) => e.session.busy()).map(([k]) => k.slice(0, k.indexOf('\0'))))]; },
   };
 }
