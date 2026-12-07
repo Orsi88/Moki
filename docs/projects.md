@@ -10,6 +10,21 @@ A **workspace** is a folder with its own projects, tags and settings — one per
 
 Projects of one workspace never see another one.
 
+### Using a workspace on several computers
+
+A workspace is a plain folder, so a sync app carries it between computers, as with an Obsidian vault. Use one computer at a time.
+
+1. Install the sync app (Google Drive for desktop, OneDrive...) on each computer. In Google Drive, choose **Mirror files**, not **Stream files**: streamed files are only downloaded when opened, so Moki and the AIs may not see them.
+2. For a new workspace, choose **In Google Drive** when creating it: Moki finds the Drive folder and creates it in `My Drive/Moki/<name>`. For an existing one, with Moki closed, move the workspace folder into the synced folder and wait for it to upload.
+3. On the other computer, wait for it to download, then open the folder as a workspace in Moki.
+
+What travels: projects, context, inbox, notes, runs, chats and your library. What stays on each computer: the AI logins, the app settings and MCP connections.
+
+- **Linked folders.** Each computer keeps its own path to a project's linked folder. On a computer where it is not linked yet, the project says where it was linked and offers **Choose the folder on this computer**; the other computer's path stays.
+- **Open on another computer.** Moki marks the workspace as open (`.moki-open.json`, refreshed every minute). Opening it while another computer has it open asks first, and a bar stays while both do. It is a warning, never a lock.
+- **Conflicting copies.** When both computers changed a file, the sync app keeps both (`state (1).json`). Moki lists them when the workspace opens; choose the version that stays and the other goes to the trash.
+- **Size.** Big files (videos, datasets, `.venv`) slow the first sync and use the storage of the account: keep them outside the workspace when you can.
+
 ## Projects
 
 A project is one body of work. Its id is short and lowercase (`billing-portal`) and its folder is `workspace/projects/<id>/`.
@@ -22,6 +37,8 @@ A project is one body of work. Its id is short and lowercase (`billing-portal`) 
 | **Create and customize…** | Name, optional tags, and how the context starts: **Empty**, or **Planned with the AI** — the AI asks what it needs and writes a plan; context files appear only after you approve it. |
 
 **Open a folder** you already have (the system's code, its documentation): a folder already linked opens its project; a new one asks a name, creates the project and links it. The linked folder shows first in the tree, live — its files are the originals, `.md` and `.txt` are edited in place, and `.git`, `node_modules`, build folders and hidden files are left out. AI settings found in the folder are copied to `.moki-backup/` inside it; nothing else changes.
+
+**More folders in a project.** In a project you already have, the 🔗 button (top of the file tree or the bar on the left) links another folder — code to build on, documents. The first folder linked is the **main** one: the AI starts there and its `.claude` holds the project's agents and skills. The others show in the tree the same way, with **Open in the IDE**, and the AI is told where they are. Right-click a linked folder to **Make it the main folder** or **Unlink the folder** (the folder and its files stay).
 
 On the start screen, **pin** a project to keep it on top, or **hide** one (its files stay; it moves under *Hidden*). **Deleting a project for good** asks you to type a word, and does not use the trash.
 

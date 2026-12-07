@@ -28,7 +28,7 @@ import { formatNumber } from '../scripts/lib/numfmt.mjs';
 import { zip } from '../scripts/lib/zip.mjs';
 import { buildXlsx } from '../scripts/xlsx.mjs';
 import { ROOT } from '../scripts/lib/repo.mjs';
-import { CRAFT_APPS, craftAssetEndings, createProject, installPlan, nodeInstallPlan, projectSummary, isProject, linuxPackageFamily, pickCraftAssets, slugify, TOOLS, windowsSafePrompt, type ToolKey } from '../scripts/lib/core.ts';
+import { CRAFT_APPS, craftAssetEndings, createProject, installPlan, machineName, nodeInstallPlan, projectSummary, isProject, linuxPackageFamily, pickCraftAssets, slugify, TOOLS, windowsSafePrompt, type ToolKey } from '../scripts/lib/core.ts';
 
 // Fixture: a framework root with a few skills, the project template and one project.
 const root = mkdtempSync(join(tmpdir(), 'qa-desktop-'));
@@ -1779,6 +1779,42 @@ test('plugins per project: caveman is saved in project.json and reaches only tha
   assert.deepEqual(launched.at(-1)?.plugins, []);
 });
 
+test('linked folders: several per project, each in the tree and the IDE, unlinked or made the main one without losing files', async () => {
+  createProject('several', 'Several', root);
+  const file = join(root, 'workspace', 'projects', 'several', 'project.json');
+  const make = (name: string) => { const d = realpathSync(mkdtempSync(join(tmpdir(), `qa-${name}-`))); writeFileSync(join(d, 'README.md'), `# ${name}`); return d; };
+  const [app, lib, docs] = [make('app'), make('lib'), make('docs')];
+  let pick: string | null = null;
+  const svc = createService(root, { ...noLaunch, pickFolder: async () => pick, runCommand: undefined } as never);
+  try {
+    for (const d of [app, lib, docs]) { pick = d; await svc.linkRepository('several'); }
+    const keys = (await svc.tree('several')).filter((n) => n.linked).map((n) => [n.path, n.linked, !!n.mainFolder]);
+    assert.deepEqual(keys.map((k) => k[1]), [app, lib, docs], 'the first one linked is the main one, the others follow');
+    assert.equal(keys[0][0], '@folder');
+    assert.ok(keys.slice(1).every((k) => String(k[0]).startsWith('@qa-') && !k[2]));
+    const libKey = String(keys[1][0]);
+    assert.equal((svc.readFile('several', `${libKey}/README.md`) as Extract<FileContent, { kind: 'markdown' }>).text, '# lib', 'a file of another folder opens by its path');
+    assert.equal((await svc.projects()).find((p) => p.id === 'several')?.repository, app, 'the AI still starts in the main one');
+    await assert.rejects(svc.deleteEntry('several', libKey), /stays/);
+    pick = lib;
+    await assert.rejects(svc.linkRepository('several', '@nope'), /not linked/);
+    svc.makeMainFolder('several', libKey);
+    assert.equal((await svc.projects()).find((p) => p.id === 'several')?.repository, lib);
+    const tree = (await svc.tree('several')).filter((n) => n.linked);
+    assert.deepEqual(tree.map((n) => n.linked), [lib, app, docs]);
+    svc.unlinkFolder('several', String(tree[2].path));
+    assert.deepEqual((await svc.tree('several')).filter((n) => n.linked).map((n) => n.linked), [lib, app]);
+    assert.ok(existsSync(join(docs, 'README.md')), 'unlinking deletes nothing');
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).repositories.length, 3, 'what the project knows about it stays');
+    svc.unlinkFolder('several', '@folder');
+    assert.equal((await svc.projects()).find((p) => p.id === 'several')?.repository, app, 'the next folder becomes the main one');
+    // Linked on another computer: shown empty with where it was, until chosen here.
+    rmSync(lib, { recursive: true });
+    assert.deepEqual((await svc.tree('several')).filter((n) => n.linked).map((n) => [n.linked, n.away !== undefined]), [[app, false]],
+      'a folder gone from this computer and recorded nowhere else is not listed as here');
+  } finally { for (const d of [app, lib, docs]) rmSync(d, { recursive: true, force: true }); }
+});
+
 test('linked folder: linking records it and backs up its AI settings inside it', async () => {
   createProject('linked', 'Linked', root);
   const project = join(root, 'workspace', 'projects', 'linked');
@@ -1811,7 +1847,7 @@ test('linked folder: linking records it and backs up its AI settings inside it',
     pick = repo;
     const r = await svc.linkRepository('linked');
     assert.equal(r?.repository, repo);
-    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).repositories, [{ name: 'app', localPath: repo, writeAllowed: true, linkedFolder: true }]);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).repositories, [{ name: 'app', localPath: repo, localPaths: { [machineName()]: repo }, writeAllowed: true, linkedFolder: true }]);
     assert.equal(dirname(String(r?.backup)), join(repo, '.moki-backup'));
     assert.match(String(r?.backup), /[\\/]link-\d{8}-\d{6}$/);
     assert.equal(readFileSync(join(String(r?.backup), '.claude', 'settings.json'), 'utf8'), '{"a":1}');
@@ -1827,7 +1863,8 @@ test('linked folder: linking records it and backs up its AI settings inside it',
     const r2 = await svc.linkRepository('linked');
     assert.equal(r2?.backup, undefined, 'nothing to back up');
     const repos = JSON.parse(readFileSync(file, 'utf8')).repositories;
-    assert.deepEqual(repos.map((x: { linkedFolder?: boolean }) => x.linkedFolder), [true, undefined], 'only the new folder is linked');
+    assert.deepEqual(repos.map((x: { linkedFolder?: boolean; alsoLinked?: boolean }) => [x.linkedFolder, x.alsoLinked]), [[true, undefined], [undefined, true]], 'a second folder goes beside the main one');
+    assert.deepEqual((await svc.projects()).find((p) => p.id === 'linked')?.repository, repo, 'the main one stays');
     rmSync(empty, { recursive: true });
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });

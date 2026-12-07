@@ -17,7 +17,8 @@ interface Props {
   onMenu?: (node: TreeNode, at: { left: number; top: number }) => void; // the item's menu: right click or its ⋯ button
   favorites?: Set<string>; // favorite notes: a star, and first in the notes section
   noteTitles?: Record<string, string>;
-  onIde?: (at: { left: number; top: number }) => void; // "Open in the IDE" on the linked folder's row
+  onIde?: (at: { left: number; top: number }, folder: string) => void; // "Open in the IDE" on a linked folder's row
+  onRelink?: (folder: string) => void; // a linked folder not on this computer: choose it here
   onReceive?: (folder: string, event: ReactDragEvent) => void; // a file dropped on this folder
   renaming?: string | null; // the item whose name is being edited in place
   onRenameStart?: (path: string) => void; // F2 on a row (the screen says why when the item keeps its name)
@@ -103,7 +104,7 @@ const fileNameProblem = (value: string): string => tooLong(value)
 const canReceive = (path: string) => !path.startsWith('.') && path !== 'runs' && !path.startsWith('runs/') && path !== '@folder' && !path.startsWith('@folder/');
 
 function Node(props: Props & { node: TreeNode; depth: number }) {
-  const { node, depth, activePath, onOpen, expanded, onToggle, onOpenFolder, onNewNote, tagColors, onMenu, favorites, onIde, noteTitles, onReceive, renaming, onRenameStart, onRename, onRenameEnd, focusPath, onFocused, selected, onSelect, onClearSelection } = props;
+  const { node, depth, activePath, onOpen, expanded, onToggle, onOpenFolder, onNewNote, tagColors, onMenu, favorites, onIde, onRelink, noteTitles, onReceive, renaming, onRenameStart, onRename, onRenameEnd, focusPath, onFocused, selected, onSelect, onClearSelection } = props;
   const [hover, setHover] = useState(false);
   const [dropOn, setDropOn] = useState(false);
   const editing = renaming === node.path && Boolean(onRename);
@@ -196,9 +197,13 @@ function Node(props: Props & { node: TreeNode; depth: number }) {
         {isDir && (depth === 0 || node.path === '.mcps' || node.files) && !node.linked && node.children && <span className="tree-meta">{new Intl.NumberFormat().format(node.children.length + (node.files ?? 0))}</span>}
       </button>
       )}
-      {node.linked && onIde && (
+      {node.linked && node.away !== undefined && onRelink && (
+        <button type="button" className="btn btn-ghost btn-sm tree-relink" title={node.away ? t('Linked on {machine}: {path}', { machine: node.away, path: node.linked }) : node.linked}
+          onClick={() => onRelink(node.path)}>{t('Choose here')}</button>
+      )}
+      {node.linked && node.away === undefined && onIde && (
         <button type="button" className="tree-ide" title={t('Open in the IDE')} aria-label={t('Open in the IDE')} aria-haspopup="menu"
-          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onIde({ left: r.left, top: r.bottom + 2 }); }}>
+          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onIde({ left: r.left, top: r.bottom + 2 }, node.path); }}>
           <IconCode size={14} />
         </button>
       )}

@@ -2930,3 +2930,13 @@ span.mcp-row-main { cursor: default; }
 .slide-table { border-collapse: collapse; table-layout: fixed; font-size: 14pt; }
 .slide-table td { padding: 3.6pt 7.2pt; overflow: hidden; }
 .slide-placeholder { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 6pt; border: 1pt dashed #999; color: #666; font-size: 12pt; background: rgb(0 0 0 / 0.03); }
+
+/* A workspace in a synced folder (components/WorkspaceSync.tsx): its warnings float over the top of the window. */
+.workspace-sync-bars { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 60; display: grid; gap: 6px; width: min(720px, calc(100vw - 32px)); }
+.workspace-sync-bars .error-bar { margin: 0; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
+.sync-conflicts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sync-conflicts li { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.sync-conflict-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.workspace-where { display: flex; align-items: center; gap: 8px; margin: 4px 0; cursor: pointer; }
+/* A linked folder not on this computer: its row offers to choose it here (FileTree). */
+.tree-relink { flex: none; padding: 0 6px; font-size: 11px; }

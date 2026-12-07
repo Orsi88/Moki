@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { basename, dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, workspaceDir } from '../scripts/lib/repo.mjs';
-import { TOOLS, isProject, isTool, projectRepository, projectSummary, projectsDir, which, type ToolKey } from '../scripts/lib/core.ts';
+import { TOOLS, isProject, isTool, linkedFolders, projectRepository, projectSummary, projectsDir, which, type ToolKey } from '../scripts/lib/core.ts';
 import { folderArg } from './shell-folder.ts';
 import { callService, createService, servedFile, type CallResult } from './service.ts';
 import { FILE_SCHEME, createFileGrants } from './file-protocol.ts';
@@ -315,6 +315,7 @@ function createWindow(): void {
     linkedWatcher = null;
     terminals.killAll();
     service.closeChats();
+    service.leaveWorkspace();
   });
 }
 
@@ -395,13 +396,15 @@ if (!app.requestSingleInstanceLock()) {
         const runWork = (dir: string) => basename(dir) === 'work' && basename(dirname(dirname(dir))) === 'runs';
         watcher = watchProject(join(projectsDir(ROOT), project), changed, { maxDirs: 2000, skipDir: runWork });
       } catch { return false; }
-      // The linked folder shows live in the tree too; changes in its build and dependency folders are not news.
-      const linked = projectRepository(project, ROOT);
-      if (linked) {
+      // The linked folders show live in the tree too; changes in their build and dependency folders are not news.
+      const stops: (() => void)[] = [];
+      for (const f of linkedFolders(project, ROOT)) {
+        if (!f.here) continue;
         try {
-          linkedWatcher = watchProject(linked, changed, { ignore: ['dist', 'build', '__pycache__'], maxDepth: 6, maxDirs: 500 });
+          stops.push(watchProject(f.path, changed, { ignore: ['dist', 'build', '__pycache__'], maxDepth: 6, maxDirs: 500 }));
         } catch { /* a folder that cannot be watched still lists; it just does not refresh by itself */ }
       }
+      linkedWatcher = stops.length ? () => { for (const stop of stops) stop(); } : null;
       return true;
     });
 
@@ -616,6 +619,6 @@ if (!app.requestSingleInstanceLock()) {
     if (!stay) app.quit();
   });
   // Programs in the terminal tabs never outlive the app, also when it is stopped by a signal.
-  app.on('will-quit', () => terminals.killAll());
+  app.on('will-quit', () => { terminals.killAll(); service.leaveWorkspace(); });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit());
 }
