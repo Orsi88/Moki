@@ -6,7 +6,7 @@ A **workspace** is a folder with its own projects, tags and settings — one per
 
 - **Create a workspace** — in `workspaces/<name>/` inside the Moki folder, or in a folder you choose.
 - **Open a folder as a workspace** — Moki adds a `projects/` folder inside it.
-- **Switch** at the bottom of the project list, or go back to the list with *Manage workspaces…*.
+- **Switch** at the bottom of the project list, or go back to the list with *Manage workspaces…*. Work in progress keeps running: an AI still answering in a chat, AI terminals and operation steps go on in their own workspace, and the workspace menus mark it **● running**. Its chats and terminals are there when you come back. Only closing Moki stops them.
 
 Projects of one workspace never see another one.
 

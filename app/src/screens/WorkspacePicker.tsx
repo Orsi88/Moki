@@ -215,7 +215,7 @@ export function WorkspacePicker({ version, onOpen }: Props) {
                 <input className="workspace-search" type="search" autoFocus aria-label={t('Search')} placeholder={t('Search')} value={workspaceSearch} onChange={(e) => setWorkspaceSearch(e.target.value)} />
                 {allVisible.map((w) => (
                   <button key={w.id} type="button" className="workspace-list-card" title={w.path} disabled={busy || w.missing} onClick={() => { closeAll(); void run(() => api.selectWorkspace(w.id)); }}>
-                    <strong>{w.name}</strong>
+                    <strong>{w.name}{w.busy && <span className="ws-running small" title={t('An AI is still working here')}> ● {t('running')}</span>}</strong>
                     <span className="muted small">{w.path}</span>
                     <span className="muted small">{w.projects} {w.projects === 1 ? t('project') : t('projects')}</span>
                   </button>

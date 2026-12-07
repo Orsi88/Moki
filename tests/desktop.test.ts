@@ -1567,7 +1567,13 @@ test('operations: a step whose terminal closes fails until tried again, a reject
   // Its terminal closes before the summary: the step failed, the run is blocked, nothing starts until it is tried again.
   svc.startOperationStep('acme', run.id, 's1', 'English');
   assert.equal(svc.operationStepExited('acme', 't9'), false, 'a terminal of no step');
-  assert.equal(svc.operationStepExited('acme', 't1'), true);
+  // It ends while another workspace is open: its own operation learns it, and the open workspace stays open.
+  const away = svc.createWorkspace('Outro lugar');
+  assert.equal(svc.operationStepExited('acme', 't1', join(root, 'workspace')), true);
+  assert.equal(svc.workspaces().active, away.id);
+  svc.selectWorkspace('default');
+  svc.forgetWorkspace(away.id);
+  rmSync(away.path, { recursive: true, force: true });
   let state = svc.operationRun('acme', run.id);
   assert.equal(state.status, 'blocked');
   assert.equal(state.visits[0].status, 'failed');

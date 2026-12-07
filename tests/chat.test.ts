@@ -294,6 +294,25 @@ test('chat conversations: text after a tool call starts its own paragraph; an an
   assert.equal(conversations.state(dir, quiet).record.messages[1].error, undefined);
 });
 
+test('chat conversations: leaving a workspace ends only the idle ones; an answer still coming finishes and is saved', (t) => {
+  const dir = temp(t);
+  const conversations = createConversations();
+  const answering = handSession();
+  const idle = handSession();
+  const busyId = conversations.send(dir, undefined, 'claude', 'long task', answering.factory).record.id;
+  const idleId = conversations.send(dir, undefined, 'claude', 'quick', idle.factory).record.id;
+  idle.emit({ kind: 'turn-end', ok: true } as ChatEvent);
+  assert.deepEqual(conversations.busyDirs(), [dir]);
+  conversations.closeIdle();
+  assert.equal(conversations.state(dir, busyId).busy, true, 'still answering after the switch');
+  assert.equal(conversations.state(dir, idleId).busy, false);
+  answering.emit({ kind: 'text', delta: 'Done.' } as ChatEvent);
+  answering.emit({ kind: 'turn-end', ok: true } as ChatEvent);
+  assert.equal(readChat(dir, busyId).messages[1].text, 'Done.');
+  assert.equal(readChat(dir, busyId).messages[1].error, undefined, 'not marked stopped');
+  assert.deepEqual(conversations.busyDirs(), []);
+});
+
 test('chat files: references an answer writes, resolved in the project; gone, other projects and outside are told apart', (t) => {
   const root = temp(t);
   const projects = join(root, 'workspace', 'projects');
