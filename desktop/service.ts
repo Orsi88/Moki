@@ -41,7 +41,7 @@ import { approveProposal, currentText, declineProposal, dismissLearning, itemHis
 import { evolutionItem } from '../scripts/lib/evolution-check.ts';
 import { lineDiff } from '../scripts/lib/text-diff.ts';
 import { readableInputs } from '../scripts/lib/docx.ts';
-import { checkOperation, cleanOperation, formatMessage, listOperations, removeOperation, seedExample, suggestOutput, writeOperation, type OperationAgent } from '../scripts/lib/operations.ts';
+import { MAX_PACK_BYTES, checkOperation, cleanOperation, formatMessage, freeOperationId, libraryAgentsOf, listOperations, packOperation, removeOperation, seedExample, suggestOutput, unpackOperation, writeOperation, type OperationAgent, type PackedAgent } from '../scripts/lib/operations.ts';
 import { advance, answered, approve, canRedo, cancel, createOperationRun, decide, isOperationRun, markStarted, missingOutputs, readRun, reject, resume, retry, runEvents, startFailed, setPaused, stepExited, stepPrompt, type RunRequest } from '../scripts/lib/operation-runs.ts';
 import { markdownToHtml } from '../scripts/lib/markdown.mjs';
 import { allFavorites, isFavoriteKind, setFavoriteOf } from '../scripts/lib/favorites.ts';
@@ -100,7 +100,7 @@ export interface Deps {
   openedFolder?: () => string | null; // the folder the system asked to open ("Open in Moki"), taken once; the UI never sends it
   saveFile?: (name: string, extension: string, title?: string) => Promise<string | null>; // native save dialog (exporting a note, downloading an app); the UI never sends paths
   craftSystem?: { platform: string; arch: string; family?: string }; // which release files fit this computer; family = 'rpm' | 'deb' | '' (tests fake it)
-  pickFile?: () => Promise<string | null>; // native dialog for a .zip or a .md (an upload); the UI never sends paths
+  pickFile?: (filter?: { name: string; extensions: string[] }) => Promise<string | null>; // native open dialog (an upload: .zip or .md unless a filter says); the UI never sends paths
   parse?: ParseClient; // Word and spreadsheet previews on a worker thread (desktop/parse-pool.ts); without it they parse inline
   home?: string; // user folder for skills and agents for all projects (tests point it elsewhere)
   fetch?: typeof fetch;
@@ -286,6 +286,7 @@ export function createService(root: string, deps: Deps) {
   };
   useWorkspace(activeWorkspace(root));
   let pickedWorkspace: string | null = null; // a folder chosen for a workspace in the native dialog
+  let pendingImport: { operation: ReturnType<typeof cleanOperation>; agents: PackedAgent[] } | null = null; // an operation file read, waiting for the person's choice
   let diagramJobs = 0; // bound renderer work without making the UI or main process wait on a large queue
   const liveTerminal = (id?: string) => Boolean(id && deps.terminalAlive?.(id));
   const failing = <T>(fn: () => T): T => { try { return fn(); } catch (e) { throw new ServiceError(e instanceof Error ? e.message : String(e)); } };
@@ -876,9 +877,11 @@ export function createService(root: string, deps: Deps) {
   }
   const withContractOf = (file: string): { contract?: AgentContract } => { const contract = contractOf(file); return contract ? { contract } : {}; };
 
+  // The operations of a project: the ones set as its defaults (Project settings) first, then its older "operations" list.
   const linkedOperations = (project: string): string[] => {
-    const data = JSON.parse(readFileSync(join(projectDir(project), 'project.json'), 'utf8')) as { operations?: unknown };
-    return Array.isArray(data.operations) ? data.operations.map(String) : [];
+    const data = JSON.parse(readFileSync(join(projectDir(project), 'project.json'), 'utf8')) as { operations?: unknown; defaults?: unknown };
+    const defaults = parseDefaults(data.defaults).filter((d) => d.kind === 'operation').map((d) => d.id);
+    return [...new Set([...defaults, ...(Array.isArray(data.operations) ? data.operations.map(String) : [])])];
   };
   // An activity as the app shows it: what it points to, whether it can run, whether it is a favorite.
   const frameworkSkill = (name: string) => existsSync(join(root, 'skills', name, 'SKILL.md'));
@@ -2260,7 +2263,8 @@ export function createService(root: string, deps: Deps) {
 
     projectOperations: (project: string) => {
       const linked = linkedOperations(project);
-      return listOperations(root).filter((o) => linked.includes(o.id)).map((op) => ({ ...op, check: checkOperation(op, operationAgents()) }));
+      const all = listOperations(root);
+      return linked.flatMap((id) => all.filter((o) => o.id === id)).map((op) => ({ ...op, check: checkOperation(op, operationAgents()) }));
     },
     setProjectOperations: (project: string, ids: unknown) => {
       const file = join(projectDir(project), 'project.json');
@@ -2397,6 +2401,66 @@ export function createService(root: string, deps: Deps) {
       const { run, terminal } = failing(() => cancel(runDir(project, runId)));
       if (terminal) deps.killTerminal?.(terminal);
       return run;
+    },
+
+    // An operation to another computer: <id>.moki-operation.json with the library agents it uses (scripts/lib/operations.ts).
+    exportOperation: async (id: unknown) => {
+      const op = listOperations(root).find((o) => o.id === id);
+      if (!op) throw new ServiceError('Unknown operation.');
+      if (!deps.saveFile) throw new ServiceError('Choosing a file is not available here.');
+      const agents = libraryAgentsOf(op).flatMap((name): PackedAgent[] => {
+        const agent = listAgents(root).find((a) => a.source === 'custom' && a.name === name);
+        if (!agent) return [];
+        const file = customFile(agent);
+        return existsSync(file) ? [{ name, file: `${agent.category}/${name}.md`, text: readFileSync(file, 'utf8') }] : [];
+      });
+      const destination = await deps.saveFile(`${op.id}.moki-operation`, 'json', 'Export the operation');
+      if (!destination) return null;
+      writeFileSync(destination, `${JSON.stringify(packOperation(op, agents), null, 2)}
+`, 'utf8');
+      return { path: destination, agents: agents.length };
+    },
+    // Import, in two calls: read the chosen file (what it brings, what is already here), then apply the person's choice.
+    importOperationPick: async () => {
+      if (!deps.pickFile) throw new ServiceError('Choosing a file is not available here.');
+      const chosen = await deps.pickFile({ name: 'Moki operation', extensions: ['json'] });
+      if (!chosen) return null;
+      if (statSync(chosen).size > MAX_PACK_BYTES) throw new ServiceError('This file is too large for an operation.');
+      let raw: unknown;
+      try { raw = JSON.parse(readFileSync(chosen, 'utf8')); } catch { throw new ServiceError('This is not a Moki operation file.'); }
+      const pack = failing(() => unpackOperation(raw));
+      pendingImport = pack;
+      const mine = listAgents(root).filter((a) => a.source === 'custom');
+      return {
+        id: pack.operation.id, name: pack.operation.name, exists: listOperations(root).some((o) => o.id === pack.operation.id),
+        agents: pack.agents.map((a) => {
+          const here = mine.find((m) => m.name === a.name);
+          const same = here && existsSync(customFile(here)) && readFileSync(customFile(here), 'utf8') === a.text;
+          return { name: a.name, status: !here ? 'new' : same ? 'same' : 'different' };
+        }),
+      };
+    },
+    // mode: replace the operation with the same id, or keep it and add a copy. An agent already here stays as it is.
+    importOperationApply: (mode: unknown) => {
+      const pack = pendingImport;
+      if (!pack) throw new ServiceError('Choose the operation file again.');
+      if (mode !== 'replace' && mode !== 'copy') throw new ServiceError('Choose to replace or to copy.');
+      const kept: string[] = [];
+      const mine = listAgents(root).filter((a) => a.source === 'custom');
+      for (const a of pack.agents) {
+        if (mine.some((m) => m.name === a.name)) { const m = mine.find((x) => x.name === a.name) as Agent; if (readFileSync(customFile(m), 'utf8') !== a.text) kept.push(a.name); continue; }
+        const { agent, errors } = parseAgent(a.text, 'custom', a.file);
+        if (!agent || errors.length) { kept.push(a.name); continue; }
+        const file = inside(libraryDir(root), a.file);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, a.text, 'utf8');
+      }
+      const ids = listOperations(root).map((o) => o.id);
+      const op = { ...pack.operation, id: mode === 'copy' ? freeOperationId(pack.operation.id, ids) : pack.operation.id };
+      if (mode === 'copy' && op.id !== pack.operation.id) op.name = `${op.name} (2)`.slice(0, 80);
+      failing(() => writeOperation(op, root));
+      pendingImport = null;
+      return { id: op.id, kept };
     },
 
     deleteOperation: (id: unknown) => {

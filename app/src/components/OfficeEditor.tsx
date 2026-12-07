@@ -336,7 +336,7 @@ export function OfficeEditor({ content, project, onReload, commentsOn, onShowCom
   const editable = /\.(docx|xlsx)$/i.test(content.path) && !restricted;
   return <section ref={container} className="office-editor" aria-label={t('Office editor')}>
     {restricted && <Notice title={t('This Office file is protected or digitally signed.')} />}
-    {edits.error && <Notice tone="warn" title={t(edits.error)} actions={<><button type="button" className="btn btn-sm" onClick={edits.retry}>{t('Try again')}</button><button type="button" className="btn btn-sm btn-ghost" onClick={onReload}><IconRefresh size={14} />{t('Reload this file')}</button></>} />}
+    {edits.error && <Notice tone="warn" title={t(edits.error)} actions={<><button type="button" className="btn btn-sm" onClick={edits.retry}>{t('Try again')}</button><button type="button" className="icon-btn" onClick={onReload} title={t('Reload this file')} aria-label={t('Reload this file')}><IconRefresh size={16} /></button></>} />}
     {edits.current.kind === 'docx' && edits.current.document && <WordEditor document={edits.current.document} edit={edits.edit} flush={edits.flush} enabled={editable} commentsOn={commentsOn} onShow={onShowComments} saving={edits.busy} zoom={zoom} />}
     {edits.current.kind === 'xlsx' && <SpreadsheetEditor content={edits.current} edit={edits.edit} enabled={editable} commentsOn={commentsOn} onShow={onShowComments} saving={edits.busy} zoom={zoom} />}
   </section>;

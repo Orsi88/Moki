@@ -1285,7 +1285,7 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
             onLaunch={openCall} onPin={pinActivity} onRun={showActivity} onResume={(id) => setLaunch({ activity: 'resume', run: id })}
             onDismissLaunch={(id) => setActivityLaunches((items) => items.filter((item) => item.id !== id))} />
         )}
-        operations={<OperationsPanel project={project.id} tick={opsTick} active={opView?.id ?? null} onRun={showOperationRun} />} />
+        operations={<OperationsPanel project={project.id} tick={opsTick} active={opView?.id ?? null} onRun={showOperationRun} onStart={startOperationForm} onSettings={() => setShowSetup(true)} />} />
       </>}
 
       {dropping && <div className="drop-veil" role="status">{t('Drop to keep the files in this project')}</div>}

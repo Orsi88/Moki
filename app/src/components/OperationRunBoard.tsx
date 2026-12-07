@@ -89,6 +89,8 @@ export function OperationRunBoard({ run, tools, selected, onSelect }: Props) {
               aria-label={t('Step {name}: {state}', { name: s.name, state: text })} aria-pressed={selected === s.id}>
               <span className="ops-card-head">
                 <span className="ops-run-dot" aria-hidden="true" />
+                {state === 'awaiting-approval' && <span className="ops-run-badge bell" aria-hidden="true">🔔</span>}
+                {state === 'done' && <span className="ops-run-badge check" aria-hidden="true">✓</span>}
                 <span className="ops-card-name">{s.name}</span>
                 {visits.length > 1 && <span className="chip">×{visits.length}</span>}
               </span>

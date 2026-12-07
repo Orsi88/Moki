@@ -21,6 +21,7 @@ import { recall, remember } from '../prefs';
 import { IconPause, IconPlay, IconStop, IconTerminal, IconX } from './Icons';
 import { hasBoard, OperationRunBoard, visitText } from './OperationRunBoard';
 import { RunVisitFiles } from './RunVisitFiles';
+import { OperationArena, OperationSummary } from './OperationArena';
 
 interface Props {
   project: string;
@@ -262,6 +263,7 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
           <button type="button" className="icon-btn" onClick={onClose} title={t('Close')} aria-label={t('Close')}><IconX size={18} /></button>
         </div>
       </header>
+      <OperationSummary run={state} />
       {error && <p className="error small">{error}</p>}
       {message && <p className="warn-text small">{message}</p>}
 
@@ -309,6 +311,7 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
           })}
         </ol>
       )}
+      <OperationArena run={state} selected={selected} onSelect={(id) => { setPicked(id); setRejecting(false); }} />
     </div>
   );
 }
