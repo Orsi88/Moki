@@ -1,21 +1,25 @@
-// Mermaid and Excalidraw blocks inside rendered Markdown. The HTML from the main
+// Mermaid, Excalidraw and math blocks inside rendered Markdown. The HTML from the main
 // process only carries the escaped source; drawing happens here. A drawing opens
-// the Excalidraw canvas, a diagram opens its source beside a live picture, and
-// either viewer can be dragged taller or shorter. The fence keeps that height.
+// the Excalidraw canvas, a diagram opens its source beside a live picture, a math
+// graph opens the plane editor, and any viewer can be dragged taller or shorter.
+// The fence keeps that height.
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { t } from '../i18n';
 import { mountDiagramJobs, type DiagramJob, type MermaidDrawer } from '../diagram-mount';
 import { cachedMermaid, diagramCache, diagramKey } from '../diagram-cache';
-import { readFenceHeight, type DiagramLang } from '../diagram-source';
+import { isDiagramLang, readFenceHeight, type DiagramLang } from '../diagram-source';
 import { mermaidTheme } from '../diagram-theme';
 import { useModalLayer } from '../modal-layer';
 import { IconCheck } from './Icons';
+import { mathFormulas, mathSvg, readMath, showsFormulas } from '../../../scripts/lib/math/math.ts';
 
 // Excalidraw is heavy: its chunk loads on the first drawing, not with the app. A
 // failed load is not kept, so the next drawing tries again.
 let ex: Promise<typeof import('./DrawingEditor')> | undefined;
 const loadEditor = () => (ex ??= import('./DrawingEditor').catch((error) => { ex = undefined; throw error; }));
+let mx: Promise<typeof import('./MathEditor')> | undefined;
+const loadMathEditor = () => (mx ??= import('./MathEditor').catch((error) => { mx = undefined; throw error; }));
 
 // Mermaid is imported on the first drawing that is not in the cache. The theme (diagram-theme.ts) is the colors
 // where the diagram is drawn - a document has its own light or dark palette, apart from the app's - read once per
@@ -38,11 +42,33 @@ const show = (host: HTMLElement, svg: string) => {
 };
 
 export async function paintDiagram(host: HTMLElement, lang: DiagramLang, source: string) {
+  if (lang === 'math') {
+    await drawMath(host, source);
+    return;
+  }
   if (lang === 'excalidraw') {
     await drawExcalidraw(host, source);
     return;
   }
   show(host, await mermaidDrawer(host).render(`moki${Math.random().toString(36).slice(2, 10)}`, source));
+}
+
+// A math graph is drawn at the size of its card, by the same code as the PDF (scripts/lib/math). Its lines use
+// currentColor, so it follows the document's light or dark palette. Nothing to cache. A block that shows its
+// formulas loads KaTeX (as MathML) and gives the picture the height the formulas leave.
+async function drawMath(host: HTMLElement, source: string) {
+  const { graph } = readMath(source);
+  if (!graph) throw new Error('invalid math block');
+  const width = Math.round(host.clientWidth) || 640;
+  const height = Math.round(host.clientHeight) || 240;
+  let legend = '';
+  if (showsFormulas(graph)) {
+    const katex = (await import('katex')).default;
+    legend = mathFormulas(graph, (latex) => katex.renderToString(latex, { throwOnError: false, output: 'mathml' }));
+  }
+  host.innerHTML = legend;
+  const room = legend ? (host.firstElementChild as HTMLElement).offsetHeight : 0;
+  host.innerHTML = mathSvg(graph, { width, height: Math.max(120, height - room) }) + legend;
 }
 
 // The drawing does not depend on the app theme, so its key has none. The key is the
@@ -64,7 +90,7 @@ async function drawExcalidraw(host: HTMLElement, source: string) {
 // is larger than the card, and the card's max-width already zooms that one.
 function scaleMermaid(host: HTMLElement, zoom: number) {
   const card = host.dataset.diagram ? host : host.closest<HTMLElement>('[data-diagram]');
-  if (!card || card.dataset.diagram === 'excalidraw') return;
+  if (!card || card.dataset.diagram !== 'mermaid') return;
   const picture = host.classList.contains('diagram-picture') ? host : card.querySelector('.diagram-picture');
   const svg = picture?.querySelector('svg');
   if (!(svg instanceof SVGSVGElement)) return;
@@ -147,6 +173,22 @@ function DiagramEditor({ source, onSave, onClose }: { source: string; onSave: (b
     </div>
   );
 }
+
+export async function openMath(source: string, onSave: (body: string) => void) {
+  const { MathEditor } = await loadMathEditor();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const close = () => { root.unmount(); host.remove(); };
+  root.render(<MathEditor source={source} onSave={(body) => { onSave(body); close(); }} onClose={close} />);
+}
+
+// What each kind of block is called on its card, and the editor its pencil opens.
+export const DIAGRAM_KINDS: Record<DiagramLang, { kind: () => string; edit: () => string; open: (source: string, onSave: (body: string) => void) => Promise<void> }> = {
+  mermaid: { kind: () => t('Diagram'), edit: () => t('Edit diagram'), open: (source, onSave) => openDiagram(source, onSave) },
+  excalidraw: { kind: () => t('Drawing'), edit: () => t('Edit drawing'), open: (source, onSave) => openDrawing(source, onSave) },
+  math: { kind: () => t('Graph'), edit: () => t('Edit graph'), open: (source, onSave) => openMath(source, onSave) },
+};
 
 export async function openDiagram(source: string, onSave: (body: string) => void) {
   const host = document.createElement('div');
@@ -252,8 +294,8 @@ export async function mountDiagrams(root: HTMLElement, onSave?: (index: number, 
   const blocks = [...root.querySelectorAll<HTMLElement>('pre.diagram, div.diagram')];
   const jobs: (DiagramJob & { block: HTMLElement })[] = [];
   blocks.forEach((block, index) => {
-    const lang = block.dataset.diagram === 'excalidraw' ? 'excalidraw' : block.dataset.diagram === 'mermaid' ? 'mermaid' : '';
-    if (!lang) return;
+    const lang = block.dataset.diagram;
+    if (!isDiagramLang(lang)) return;
     jobs.push({ index, lang, source: block.dataset.source ?? block.querySelector('code')?.textContent ?? '', block });
   });
   if (!jobs.length) return;
@@ -271,7 +313,7 @@ export async function mountDiagrams(root: HTMLElement, onSave?: (index: number, 
       bar.addEventListener('mousedown', (event) => event.stopPropagation());
       const kind = document.createElement('span');
       kind.className = 'diagram-kind';
-      kind.textContent = job.lang === 'excalidraw' ? t('Drawing') : t('Diagram');
+      kind.textContent = DIAGRAM_KINDS[job.lang].kind();
       const actions = document.createElement('span');
       actions.className = 'diagram-actions';
       actions.append(zoomControl(picture));
@@ -283,38 +325,21 @@ export async function mountDiagrams(root: HTMLElement, onSave?: (index: number, 
         frame.dataset.height = String(height);
         onSave(job.index, job.lang, frame.dataset.source ?? job.source, height);
       } : undefined));
-      if (job.lang === 'mermaid' && onSave) {
+      if (onSave) {
+        const { edit, open } = DIAGRAM_KINDS[job.lang];
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'icon-btn diagram-edit';
-        button.title = t('Edit diagram');
-        button.setAttribute('aria-label', t('Edit diagram'));
+        button.title = edit();
+        button.setAttribute('aria-label', edit());
         button.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg>';
         button.addEventListener('click', (event) => {
           event.preventDefault();
           event.stopPropagation();
-          void openDiagram(frame.dataset.source ?? '', (body) => {
+          void open(frame.dataset.source ?? '', (body) => {
             frame.dataset.source = body;
-            onSave(job.index, 'mermaid', body);
-            void paintDiagram(picture, 'mermaid', body).catch(() => failed(picture));
-          }).catch(() => failed(picture));
-        });
-        actions.append(button);
-      }
-      if (job.lang === 'excalidraw' && onSave) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'icon-btn diagram-edit';
-        button.title = t('Edit drawing');
-        button.setAttribute('aria-label', t('Edit drawing'));
-        button.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg>';
-        button.addEventListener('click', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          void openDrawing(frame.dataset.source ?? '', (body) => {
-            frame.dataset.source = body;
-            onSave(job.index, 'excalidraw', body);
-            void drawExcalidraw(picture, body).catch(() => failed(picture));
+            onSave(job.index, job.lang, body);
+            void paintDiagram(picture, job.lang, body).catch(() => failed(picture));
           }).catch(() => failed(picture));
         });
         actions.append(button);
@@ -322,7 +347,7 @@ export async function mountDiagrams(root: HTMLElement, onSave?: (index: number, 
       job.block.replaceWith(frame);
       return picture;
     },
-    draw: (picture, source) => drawExcalidraw(picture, source),
+    draw: (picture, source, lang) => paintDiagram(picture, lang, source),
     loadMermaid: async () => mermaidDrawer(root),
     show,
     fail: failed,

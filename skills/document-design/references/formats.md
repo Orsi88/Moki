@@ -14,7 +14,7 @@ Moki's viewer and its PDF export use a small renderer (`scripts/lib/markdown.mjs
 | Block quotes with paragraphs and lists inside (`> **Note:** …` callouts); list items continued on indented lines | Long quotes: a callout is one or two short paragraphs |
 | Links to web pages and to files (text in brackets, address in parentheses; or an address between angle brackets) | Links to headings (an address starting with #): headings have no anchors — refer to numbered sections instead |
 | Images: relative paths inside the project or embedded PNG/JPEG | Remote images |
-| ```` ```mermaid ```` and ```` ```excalidraw ```` blocks (drawn by Moki) | Mermaid with HTML labels, `click` or links (strict mode) |
+| ```` ```mermaid ````, ```` ```excalidraw ```` and ```` ```math ```` blocks (drawn by Moki) | Mermaid with HTML labels, `click` or links (strict mode) |
 | ```` ```kpi ```` indicator cards, one per line: `label | value | note | tone` (tone `good`, `bad`, `warn` or left out); ```` ```steps ```` a numbered flow in a card, one step per line (also in the PDF export) | More than about six indicators in one block; prose that repeats what the block shows |
 
 ## Word (.docx)
@@ -26,7 +26,7 @@ Moki's viewer and its PDF export use a small renderer (`scripts/lib/markdown.mjs
 
 ## PDF
 
-- From Markdown through `npm run pdf -- <file.md> <file.pdf>` (local Edge/Chrome); the project's template sets fonts, colours, header, footer, logo and watermark; Mermaid and Excalidraw blocks are drawn as pictures.
+- From Markdown through `npm run pdf -- <file.md> <file.pdf>` (local Edge/Chrome); the project's template sets fonts, colours, header, footer, logo and watermark; Mermaid, Excalidraw and math blocks are drawn as pictures.
 - Check page breaks: a heading never alone at the bottom of a page, tables that continue keep their header, figures not cut, nothing outside the margins.
 
 ## Spreadsheet (.xlsx)

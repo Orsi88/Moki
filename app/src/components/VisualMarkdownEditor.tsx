@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { api } from '../api';
 import { t } from '../i18n';
 import { readComments, SWATCH } from '../md-comments';
-import { replaceDiagram, type DiagramLang } from '../diagram-source';
+import { isDiagramLang, replaceDiagram, type DiagramLang } from '../diagram-source';
 import { applySlash } from '../slash-apply';
 import { preserveSource, sourceOffsets } from '../md-preserve';
 import { dressCodeEmbeds } from '../code-embed';
@@ -112,7 +112,7 @@ function markdownPiece(root: HTMLElement, probe: Probe): Piece {
       place(part.at, part.text);
       continue;
     }
-    if ((node.tagName === 'PRE' || node.tagName === 'DIV') && (node.dataset.diagram === 'mermaid' || node.dataset.diagram === 'excalidraw')) {
+    if ((node.tagName === 'PRE' || node.tagName === 'DIV') && isDiagramLang(node.dataset.diagram)) {
       const code = (node.dataset.source ?? node.querySelector('code')?.textContent ?? '').replace(/\n$/, '');
       const height = Number(node.dataset.height);
       const info = height >= 120 && height <= 1200 ? ` height=${height}` : '';
@@ -208,6 +208,7 @@ export function VisualMarkdownEditor({ text, project, path, onChange, onUnsuppor
     { id: 'code', label: t('Code block'), glyph: <IconCode size={15} />, words: 'codigo' },
     { id: 'diagram', label: t('Diagram'), glyph: '◇', words: 'mermaid diagrama flowchart' },
     { id: 'drawing', label: t('Drawing'), glyph: '✎', words: 'excalidraw desenho drawing' },
+    { id: 'math', label: t('Math graph'), glyph: '∿', words: 'math grafico graph funcao function plano cartesiano geometria' },
     { id: 'table', label: t('Table'), glyph: TABLE_ICON, words: 'tabela' },
     { id: 'divider', label: t('Divider'), glyph: '—', words: 'line separator linha divisor' },
     { id: 'link', label: t('Link'), glyph: <IconLink size={15} />, words: 'url' },
@@ -442,7 +443,7 @@ function plainText(node: Node, probe: Probe): Piece {
 }
 
 function isDiagram(node: Element | null): node is HTMLElement {
-  return node instanceof HTMLElement && (node.dataset.diagram === 'mermaid' || node.dataset.diagram === 'excalidraw');
+  return node instanceof HTMLElement && isDiagramLang(node.dataset.diagram);
 }
 
 // A drawing or a code block is one card. A paragraph stays before and after it,

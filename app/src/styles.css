@@ -635,6 +635,13 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .diagram[data-diagram="excalidraw"] .diagram-picture { background: #f6f3ec; }
 .diagram[data-diagram="mermaid"] svg > rect:first-of-type { fill: transparent; }
 .diagram-picture svg { width: auto; max-width: calc(100% * var(--diagram-zoom, 1)); height: calc(100% * var(--diagram-zoom, 1)); max-height: none; display: block; }
+/* A math graph that shows its formulas: the picture, then the formulas under it (scripts/lib/math/render.ts). */
+.diagram-picture:has(> .math-formulas) { flex-direction: column; }
+/* The zoom drives the width there and the height follows, so Ctrl + scroll goes both ways (also over the editor's own rule). */
+.diagram .diagram-picture:has(> .math-formulas) svg { flex: none; height: auto; max-width: none; width: calc(100% * var(--diagram-zoom, 1)); }
+.math-formulas { list-style: none; margin: 0; padding: 6px 12px 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; font-size: 15px; }
+.math-formulas li { display: flex; align-items: center; gap: 6px; }
+.math-formula-key { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .diagram-resize { height: 12px; cursor: ns-resize; touch-action: none; position: relative; }
 .diagram-resize::after { content: ''; position: absolute; left: 50%; top: 4px; width: 36px; height: 3px; border-radius: 2px; transform: translateX(-50%); background: var(--faint); }
 .diagram-resize:hover::after, .diagram-resize:focus-visible::after { background: var(--accent); }

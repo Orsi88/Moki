@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { isMain } from './lib/is-main.mjs';
 import { parseKpis, parseSteps } from './lib/md-blocks.mjs';
+import { readMath } from './lib/math/math.ts';
 
 const MERMAID_TYPES = /^(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|quadrantChart|requirementDiagram|gitGraph|mindmap|timeline|sankey-beta|xychart-beta|block-beta|packet-beta|kanban|architecture-beta|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment)\b/;
 const MAX_NODES = 15;
@@ -109,6 +110,10 @@ export function checkMarkdown(text, { file = '', exists = existsSync } = {}) {
         const scene = JSON.parse(b.body.join('\n'));
         if (scene?.type !== 'excalidraw' || !Array.isArray(scene.elements)) add(at, 'error', 'excalidraw', 'An Excalidraw block must hold a scene with "type": "excalidraw" and an "elements" list.');
       } catch { add(at, 'error', 'excalidraw', 'The Excalidraw block is not valid JSON.'); }
+    }
+    if (b.lang === 'math') {
+      const { graph, problems } = readMath(b.body.join('\n'));
+      for (const p of problems) add(at, graph ? 'warning' : 'error', 'math', p.object ? `${p.object}: ${p.message}` : p.message);
     }
   }
 

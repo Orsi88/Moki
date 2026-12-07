@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as 
 import { createPortal } from 'react-dom';
 import { t } from '../i18n';
 import { IconCode, IconLink } from './Icons';
-import { EXCALIDRAW_STARTER, MERMAID_STARTER } from '../diagram-source';
+import { EXCALIDRAW_STARTER, MATH3D_STARTER, MATH_STARTER, MERMAID_STARTER } from '../diagram-source';
 
 export const TABLE_ICON = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M3.5 10h17M3.5 14.5h17M9.5 10v9M15 10v9" /></svg>;
 
@@ -151,6 +151,8 @@ export function useMarkdownEditing(editor: RefObject<HTMLTextAreaElement | null>
     { id: 'code', label: t('Code block'), glyph: <IconCode size={15} />, words: 'codigo', run: codeBlock },
     { id: 'diagram', label: t('Diagram'), glyph: '◇', words: 'mermaid diagrama flowchart', run: () => fence('mermaid', MERMAID_STARTER) },
     { id: 'drawing', label: t('Drawing'), glyph: '✎', words: 'excalidraw desenho drawing', run: () => fence('excalidraw', EXCALIDRAW_STARTER) },
+    { id: 'math', label: t('Math graph'), glyph: '∿', words: 'math grafico graph funcao function plano cartesiano geometria', run: () => fence('math', MATH_STARTER) },
+    { id: 'math3d', label: t('3D math graph'), glyph: '⬡', words: '3d tridimensional superficie surface espaco space vetor plano', run: () => fence('math', MATH3D_STARTER) },
     { id: 'table', label: t('Table'), glyph: TABLE_ICON, words: 'tabela', run: table },
     { id: 'divider', label: t('Divider'), glyph: '—', words: 'line separator linha divisor', run: divider },
     { id: 'link', label: t('Link'), glyph: <IconLink size={15} />, words: 'url', run: link },

@@ -46,3 +46,11 @@ test('an unfinished fence and any other code fence stay in the text', () => {
   assert.equal(parts[0].kind, 'text');
   assert.equal(joinDiagramFences(parts), md);
 });
+
+test('a math fence folds out like the other diagrams and keeps its height', () => {
+  const md = 'a\n```math height=320\n{"objects":[]}\n```\nb';
+  const parts = splitDiagramFences(md);
+  assert.deepEqual(parts.map((part) => (part.kind === 'diagram' ? `${part.lang}:${part.height}` : part.kind)), ['text', 'math:320', 'text']);
+  assert.equal(joinDiagramFences(parts), md);
+  assert.equal(takeDiagramFence('```math\n{}\n```')?.lang, 'math');
+});

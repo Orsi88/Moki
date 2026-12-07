@@ -1,0 +1,35 @@
+/* The math graph editor (MathEditor.tsx): tools | plane and input | objects panel. */
+.math-editor .drawing-editor-bar { align-items: center; }
+.math-editor-title { margin-right: auto; font-weight: 600; }
+.math-editor-notice { margin: 0; padding: 8px 14px; background: color-mix(in srgb, var(--warn, #d97706) 14%, transparent); }
+.math-editor-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 48px minmax(0, 1fr) 320px; }
+.math-editor-tools { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; border-right: 1px solid var(--border); }
+.math-editor-tools .icon-btn.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.math-editor-fx { font: italic 600 12px/1 Georgia, 'Times New Roman', serif; }
+.math-editor-sep { width: 24px; border-top: 1px solid var(--border); margin: 4px 0; }
+.math-editor-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px 12px; gap: 6px; }
+.math-editor-plane { flex: 1; min-height: 160px; position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; color: var(--text); touch-action: none; user-select: none; cursor: grab; }
+.math-editor-plane svg { display: block; }
+.math-editor-plane.tool-move:active { cursor: grabbing; }
+.math-editor-plane:not(.tool-move) { cursor: crosshair; }
+.math-editor-plane.tool-delete { cursor: not-allowed; }
+.math-editor-hint { margin: 0; min-height: 1.4em; display: flex; align-items: center; gap: 10px; }
+.math-editor-note { margin: 0; }
+.math-editor-check { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; cursor: pointer; white-space: nowrap; }
+.math-editor-input { display: flex; gap: 8px; }
+.math-editor-input input { flex: 1; min-width: 0; font-family: var(--mono, ui-monospace, monospace); }
+.math-editor-input input[aria-invalid="true"], .math-field input[aria-invalid="true"] { border-color: var(--danger, #dc2626); }
+.math-editor-error { margin: 0; color: var(--danger, #dc2626); }
+.math-editor-panel { border-left: 1px solid var(--border); overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.math-object { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+.math-object.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.math-object.is-hidden .math-object-formula { opacity: 0.45; }
+.math-object-head { display: flex; align-items: center; gap: 6px; }
+.math-object-color { width: 22px; height: 22px; padding: 0; border: none; background: none; flex: none; cursor: pointer; }
+.math-object-formula { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; font-size: 15px; }
+.math-object-measures { margin: 2px 0 0; }
+.math-object-fields { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 6px; cursor: default; }
+.math-field { display: flex; flex-direction: column; gap: 2px; width: calc(50% - 4px); }
+.math-field.wide { width: 100%; }
+.math-field input { width: 100%; min-width: 0; font-family: var(--mono, ui-monospace, monospace); }
+.math-object-check { display: flex; align-items: center; gap: 6px; }

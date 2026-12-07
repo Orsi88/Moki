@@ -1,18 +1,19 @@
-// A mermaid or excalidraw fence stays one block in the formatted editor. The file
+// A mermaid, excalidraw or math fence stays one block in the formatted editor. The file
 // keeps the fence; the block draws it. The JSON is not text the editor can rewrite.
 
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { Node, mergeAttributes, type MarkdownToken } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
-import { readFenceHeight, takeDiagramFence, type DiagramLang } from '../diagram-source';
+import { diagramLang, readFenceHeight, takeDiagramFence } from '../diagram-source';
 import { t } from '../i18n';
-import { bindDiagramZoom, failed, openDiagram, openDrawing, paintDiagram } from './Diagrams';
+import { bindDiagramZoom, DIAGRAM_KINDS, failed, paintDiagram } from './Diagrams';
 import { IconEdit } from './Icons';
 
 const clampHeight = (value: number) => Math.min(1200, Math.max(120, Math.round(value)));
 
 function DiagramFenceView({ node, updateAttributes, selected }: ReactNodeViewProps) {
-  const lang: DiagramLang = node.attrs.lang === 'excalidraw' ? 'excalidraw' : 'mermaid';
+  const lang = diagramLang(node.attrs.lang);
+  const kind = DIAGRAM_KINDS[lang];
   const body = String(node.attrs.body ?? '');
   const stored = readFenceHeight(`height=${node.attrs.height ?? ''}`);
   const picture = useRef<HTMLDivElement>(null);
@@ -46,8 +47,7 @@ function DiagramFenceView({ node, updateAttributes, selected }: ReactNodeViewPro
 
   const edit = () => {
     const save = (next: string) => updateAttributes({ body: next });
-    const run = lang === 'excalidraw' ? openDrawing(body, save) : openDiagram(body, save);
-    void run.catch(() => { if (picture.current) failed(picture.current); });
+    void kind.open(body, save).catch(() => { if (picture.current) failed(picture.current); });
   };
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -72,9 +72,9 @@ function DiagramFenceView({ node, updateAttributes, selected }: ReactNodeViewPro
     <NodeViewWrapper className={`diagram${selected ? ' on' : ''}`} data-diagram={lang} data-height={stored ?? undefined}>
       <div className="diagram-bar" contentEditable={false}
         onMouseDown={(event) => event.stopPropagation()}>
-        <span className="diagram-kind">{lang === 'excalidraw' ? t('Drawing') : t('Diagram')}</span>
+        <span className="diagram-kind">{kind.kind()}</span>
         <span className="diagram-actions">
-          <button type="button" className="icon-btn diagram-edit" title={t(lang === 'excalidraw' ? 'Edit drawing' : 'Edit diagram')} aria-label={t(lang === 'excalidraw' ? 'Edit drawing' : 'Edit diagram')}
+          <button type="button" className="icon-btn diagram-edit" title={kind.edit()} aria-label={kind.edit()}
             onClick={edit}>
             <IconEdit size={16} />
           </button>
@@ -140,7 +140,7 @@ export const DiagramFence = Node.create({
   markdownTokenizer: {
     name: 'diagramFence',
     level: 'block',
-    start: (src) => src.search(/```(?:mermaid|excalidraw)(?:\s|\r|\n)/),
+    start: (src) => src.search(/```(?:mermaid|excalidraw|math)(?:\s|\r|\n)/),
     tokenize: (src) => {
       const taken = takeDiagramFence(src);
       if (!taken) return undefined;
@@ -149,13 +149,13 @@ export const DiagramFence = Node.create({
   },
 
   parseMarkdown(token) {
-    const lang = token.lang === 'excalidraw' ? 'excalidraw' : 'mermaid';
+    const lang = diagramLang(token.lang);
     const height = readFenceHeight(`height=${(token as { height?: unknown }).height ?? ''}`);
     return { type: 'diagramFence', attrs: { lang, body: String(token.text ?? ''), ...(height ? { height } : {}) } };
   },
 
   renderMarkdown(node) {
-    const lang = node.attrs?.lang === 'excalidraw' ? 'excalidraw' : 'mermaid';
+    const lang = diagramLang(node.attrs?.lang);
     const body = String(node.attrs?.body ?? '').replace(/\s+$/, '');
     const height = readFenceHeight(`height=${node.attrs?.height ?? ''}`);
     return '```' + lang + (height ? ` height=${height}` : '') + '\n' + body + '\n```';

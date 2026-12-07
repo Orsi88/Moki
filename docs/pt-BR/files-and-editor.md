@@ -14,7 +14,7 @@
 Um `.md` abre num editor formatado ([TipTap](https://tiptap.dev)): títulos, listas, checklists, tabelas, imagens, links, código e diagramas. Ele **salva sozinho** enquanto você digita.
 
 - **Qualquer `.md` é editável**, mesmo um que a IA escreveu com HTML, um bloco de propriedades no topo (`---`), notas de rodapé ou destaques. O que o editor não desenha fica **exatamente como foi escrito** — um bloco vira um cartão que você edita como texto, um trecho no meio da frase vira uma etiqueta — e salvar reescreve só o parágrafo que você mudou.
-- **Digite `/`** para o menu de comandos: títulos, listas, tabela, citação, divisor, link, bloco de código, um **diagrama** Mermaid ou um **desenho** Excalidraw.
+- **Digite `/`** para o menu de comandos: títulos, listas, tabela, citação, divisor, link, bloco de código, um **diagrama** Mermaid, um **desenho** Excalidraw ou um **gráfico matemático**.
 - **Tabelas**: com o cursor numa tabela, uma barra acrescenta ou tira linhas e colunas.
 - **O código-fonte**: **Ctrl+E** mostra o Markdown, também editável; Ctrl+E de novo volta.
 - **O modo de leitura**: o botão do olho mostra o arquivo como um leitor o vê.
@@ -29,7 +29,7 @@ Selecione um trecho — num parágrafo ou atravessando vários — e um botão *
 
 ### Diagramas e desenhos
 
-Um bloco ` ```mermaid ` é desenhado como diagrama, e um bloco ` ```excalidraw ` como desenho editável — clique no lápis para editar no [Excalidraw](https://excalidraw.com). Um arquivo `.excalidraw` abre como esse mesmo desenho, ocupando a página, e as edições voltam para o arquivo. Segure **Ctrl** e role para dar zoom. As IAs são orientadas a desenhar diagramas assim, dentro do documento, em vez de gerar imagens ou PDFs.
+Um bloco ` ```mermaid ` é desenhado como diagrama, e um bloco ` ```excalidraw ` como desenho editável — clique no lápis para editar no [Excalidraw](https://excalidraw.com). Um arquivo `.excalidraw` abre como esse mesmo desenho, ocupando a página, e as edições voltam para o arquivo. Segure **Ctrl** e role para dar zoom. Um bloco ` ```math ` é um **gráfico matemático**: um plano cartesiano com funções, pontos, segmentos, retas, círculos, polígonos e textos. O lápis abre o editor do plano: desenhe com as ferramentas, arraste os pontos (tudo o que depende deles acompanha) ou digite `A = (1, 2)`, `f(x) = x^2 - 3`, `y = 2x + 1`, `reta(A, B)`, `círculo(A, 2)` ou `polígono(A, B, C)`. Para fechar um polígono, clique de novo no primeiro vértice, dê um duplo clique ou tecle **Enter**. O painel mostra a matemática de cada objeto (a equação da reta ou do círculo, comprimentos, áreas), calculada pelo Moki; marque **Fórmulas no documento** para mostrá-las embaixo do gráfico, no documento e no PDF. **Gráfico matemático 3D** (no menu `/`) desenha o espaço: superfícies z = f(x, y), pontos, vetores, retas, planos e curvas; arraste para girar, role para dar zoom e digite `A = (1, 2, 3)`, `z = x^2 - y^2`, `vetor(A, B)`, `plano: 2x + y - z = 4` ou `curva(cos(t), sin(t), t/4)`. As IAs são orientadas a desenhar diagramas e gráficos assim, dentro do documento, em vez de gerar imagens ou PDFs.
 
 ### Links entre arquivos do projeto
 

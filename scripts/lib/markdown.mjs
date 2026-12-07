@@ -108,7 +108,7 @@ function render(md) {
       const card = renderBlock(lang, buf.join('\n'), inline);
       if (card) { out.push(card); continue; }
       const code = escHtml(buf.join('\n'));
-      const diagram = lang === 'mermaid' || lang === 'excalidraw' ? lang : '';
+      const diagram = lang === 'mermaid' || lang === 'excalidraw' || lang === 'math' ? lang : '';
       // A language is kept only as a fixed token, so it cannot become markup.
       const token = /^[a-z0-9_+-]+$/.test(lang) ? lang : '';
       out.push(diagram

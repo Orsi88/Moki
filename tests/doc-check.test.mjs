@@ -47,6 +47,12 @@ test('doc-check: Excalidraw blocks hold a scene; an unclosed block is an error',
   assert.deepEqual(rules('```mermaid\nflowchart LR'), ['error:fence@1']);
 });
 
+test('doc-check: math blocks are read like Moki draws them; a bad object is a warning, unreadable JSON an error', () => {
+  assert.deepEqual(rules('```math\n{"objects":[{"id":"f","type":"function","expr":"x^2"}]}\n```'), []);
+  assert.deepEqual(rules('```math\n{"objects":[{"id":"r","type":"line","through":["A","B"]}]}\n```'), ['warning:math@1']);
+  assert.deepEqual(rules('```math\nnot json\n```'), ['error:math@1']);
+});
+
 test('doc-check: cited sources need a bibliography row; local links and images must exist', () => {
   const doc = ['# D', 'A claim [S1 p. 2] and another [S2 §3].', '', '| Id | Source |', '|---|---|', '| S1 | OWASP |'].join('\n');
   assert.deepEqual(rules(doc), ['error:source-id@1']);

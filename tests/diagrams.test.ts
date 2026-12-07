@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mountDiagramJobs } from '../app/src/diagram-mount.ts';
 import { replaceDiagram } from '../app/src/diagram-source.ts';
 import { mermaidTheme } from '../app/src/diagram-theme.ts';
-import { applyDiagramImages, diagramSources } from '../scripts/lib/diagram-images.mjs';
+import { applyDiagramImages, diagramSources, inlineMathGraphs } from '../scripts/lib/diagram-images.mjs';
 import { markdownToHtml } from '../scripts/lib/markdown.mjs';
 
 test('replacing one drawing leaves the other diagram alone', () => {
@@ -115,4 +115,23 @@ test('Mermaid diagrams take the app theme colors, and keep the built-in theme wh
   const custom = mermaidTheme((name) => ({ ...dark, '--accent': 'rgb(1 2 3)' })[name] ?? '', true);
   assert.deepEqual(custom, { key: 'dark', config: { theme: 'dark' } });
   assert.deepEqual(mermaidTheme(() => '', false), { key: 'neutral', config: { theme: 'neutral' } });
+});
+
+test('a math graph is drawn without waiting for Mermaid, and the PDF gets it as a vector picture', async () => {
+  const events: string[] = [];
+  await mountDiagramJobs([{ index: 0, lang: 'math' as const, source: '{}' }, { index: 1, lang: 'mermaid' as const, source: 'flowchart LR' }], {
+    card: (job) => job.lang,
+    draw: async (_card, _source, lang) => { events.push(`draw:${lang}`); },
+    loadMermaid: async () => { events.push('load'); return { render: async () => '<svg></svg>' }; },
+    show: () => { events.push('show'); },
+    fail: () => { events.push('fail'); },
+  });
+  assert.deepEqual(events, ['draw:math', 'load', 'show']);
+  const html = markdownToHtml('```math height=300\n{"objects":[{"id":"f","type":"function","expr":"x^2"}]}\n```\n\n```math\nnot json\n```');
+  assert.match(html, /<pre class="diagram" data-diagram="math" data-height="300">/);
+  const pdf = inlineMathGraphs(html);
+  assert.match(pdf, /<img class="diagram" alt="Graph" src="data:image\/svg\+xml;base64,/);
+  assert.match(pdf, /<pre class="diagram" data-diagram="math"><code>not json/);
+  assert.equal(diagramSources(pdf).length, 0);
+  assert.equal(replaceDiagram('```math\n{}\n```\n', 0, 'math', '{"objects":[]}'), '```math\n{"objects":[]}\n```\n');
 });

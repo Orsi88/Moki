@@ -1,8 +1,8 @@
-// Order in which a formatted note draws its diagrams. A drawing starts before Mermaid
+// Order in which a formatted note draws its diagrams. A drawing or a math graph starts before Mermaid
 // is loaded, and a Mermaid failure marks only that diagram. This file stays free of
 // the drawing and diagram libraries so a test can run the order on its own.
 
-export type MountLang = 'mermaid' | 'excalidraw';
+export type MountLang = 'mermaid' | 'excalidraw' | 'math';
 
 export interface DiagramJob {
   index: number;
@@ -20,20 +20,20 @@ export async function mountDiagramJobs<T extends DiagramJob, C>(
   jobs: T[],
   hooks: {
     card: (job: T) => C;
-    draw: (card: C, source: string) => Promise<void>;
+    draw: (card: C, source: string, lang: Exclude<MountLang, 'mermaid'>) => Promise<void>;
     loadMermaid: () => Promise<MermaidDrawer>;
     show: (card: C, svg: string) => void;
     fail: (card: C) => void;
   },
 ): Promise<void> {
-  const drawings: { card: C; source: string }[] = [];
+  const drawings: { card: C; source: string; lang: Exclude<MountLang, 'mermaid'> }[] = [];
   const diagrams: { card: C; index: number; source: string }[] = [];
   for (const job of jobs) {
     const card = hooks.card(job);
-    if (job.lang === 'excalidraw') drawings.push({ card, source: job.source });
+    if (job.lang !== 'mermaid') drawings.push({ card, source: job.source, lang: job.lang });
     else diagrams.push({ card, index: job.index, source: job.source });
   }
-  const drawn = Promise.all(drawings.map((job) => hooks.draw(job.card, job.source).catch(() => hooks.fail(job.card))));
+  const drawn = Promise.all(drawings.map((job) => hooks.draw(job.card, job.source, job.lang).catch(() => hooks.fail(job.card))));
   if (diagrams.length) {
     try {
       const mermaid = await hooks.loadMermaid();

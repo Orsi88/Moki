@@ -14,7 +14,7 @@
 A `.md` file opens in a formatted editor ([TipTap](https://tiptap.dev)): headings, lists, checklists, tables, images, links, code and diagrams. It **saves on its own** as you type.
 
 - **Any `.md` can be edited**, even one an AI wrote with HTML, a properties block at the top (`---`), footnotes or callouts. What the editor cannot draw is kept **exactly as written** — a block becomes a card you edit as text, an inline piece becomes a small tag — and saving rewrites only the paragraph you changed.
-- **Type `/`** for the commands menu: titles, lists, table, quote, divider, link, code block, a Mermaid **diagram** or an Excalidraw **drawing**.
+- **Type `/`** for the commands menu: titles, lists, table, quote, divider, link, code block, a Mermaid **diagram**, an Excalidraw **drawing** or a **math graph**.
 - **Tables**: with the caret in a table, a bar adds or removes rows and columns.
 - **The source**: **Ctrl+E** shows the Markdown source, also editable; Ctrl+E again goes back.
 - **The reading view**: the eye button shows the file as a reader sees it.
@@ -29,7 +29,7 @@ Select text — in one paragraph or across several — and a **Comment** button 
 
 ### Diagrams and drawings
 
-A ` ```mermaid ` block is drawn as a diagram, and a ` ```excalidraw ` block as an editable drawing — click its pencil to edit it in [Excalidraw](https://excalidraw.com). A `.excalidraw` file opens as that same drawing, filling the page, and edits are saved back into the file. Hold **Ctrl** and scroll to zoom. The AIs are told to draw diagrams this way, inside the document, instead of making images or PDFs.
+A ` ```mermaid ` block is drawn as a diagram, and a ` ```excalidraw ` block as an editable drawing — click its pencil to edit it in [Excalidraw](https://excalidraw.com). A `.excalidraw` file opens as that same drawing, filling the page, and edits are saved back into the file. Hold **Ctrl** and scroll to zoom. A ` ```math ` block is a **math graph**: a Cartesian plane with functions, points, segments, lines, circles, polygons and texts. Its pencil opens the plane editor: draw with the tools, drag points (everything built on them follows), or type `A = (1, 2)`, `f(x) = x^2 - 3`, `y = 2x + 1`, `reta(A, B)`, `círculo(A, 2)` or `polígono(A, B, C)`. To close a polygon, click its first corner again, double-click or press **Enter**. The panel shows the mathematics of each object (the equation of a line or circle, lengths, areas), computed by Moki; tick **Formulas in the document** to show them under the graph in the document and in the PDF. **3D math graph** (in the `/` menu) draws space: surfaces z = f(x, y), points, vectors, lines, planes and curves; drag to turn it, scroll to zoom, and type `A = (1, 2, 3)`, `z = x^2 - y^2`, `vetor(A, B)`, `plano: 2x + y - z = 4` or `curva(cos(t), sin(t), t/4)`. The AIs are told to draw diagrams and graphs this way, inside the document, instead of making images or PDFs.
 
 ### Links between project files
 
