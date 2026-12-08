@@ -80,7 +80,9 @@ function DiagramFenceView({ node, updateAttributes, selected }: ReactNodeViewPro
           </button>
         </span>
       </div>
-      <div className="diagram-picture" ref={picture} style={{ height: shown }} title={t('Hold Ctrl and scroll to zoom')} />
+      <div className="diagram-picture" ref={picture} style={lang === 'math' ? undefined : { height: shown }} title={t('Hold Ctrl and scroll to zoom')} />
+      {/* A math graph follows the width (drawMath in Diagrams.tsx), so it has no height to drag. */}
+      {lang !== 'math' && (
       <div className="diagram-resize" role="separator" aria-orientation="horizontal" aria-valuemin={120} aria-valuemax={1200} aria-valuenow={shown}
         tabIndex={0} title={t('Drag to change the height')} aria-label={t('Drag to change the height')}
         onPointerDown={startResize} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize}
@@ -89,6 +91,7 @@ function DiagramFenceView({ node, updateAttributes, selected }: ReactNodeViewPro
           event.preventDefault();
           updateAttributes({ height: clampHeight(shown + (event.key === 'ArrowDown' ? 24 : -24)) });
         }} />
+      )}
     </NodeViewWrapper>
   );
 }

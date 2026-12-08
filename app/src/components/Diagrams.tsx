@@ -12,7 +12,7 @@ import { isDiagramLang, readFenceHeight, type DiagramLang } from '../diagram-sou
 import { mermaidTheme } from '../diagram-theme';
 import { useModalLayer } from '../modal-layer';
 import { IconCheck } from './Icons';
-import { mathFormulas, mathSvg, readMath, showsFormulas } from '../../../scripts/lib/math/math.ts';
+import { mathFormulas, mathHeight, mathSvg, readMath, showsFormulas } from '../../../scripts/lib/math/math.ts';
 
 // Excalidraw is heavy: its chunk loads on the first drawing, not with the app. A
 // failed load is not kept, so the next drawing tries again.
@@ -53,14 +53,16 @@ export async function paintDiagram(host: HTMLElement, lang: DiagramLang, source:
   show(host, await mermaidDrawer(host).render(`moki${Math.random().toString(36).slice(2, 10)}`, source));
 }
 
-// A math graph is drawn at the size of its card, by the same code as the PDF (scripts/lib/math). Its lines use
-// currentColor, so it follows the document's light or dark palette. Nothing to cache. A block that shows its
-// formulas loads KaTeX (as MathML) and gives the picture the height the formulas leave.
+// A math graph takes the whole width of its card and a height in proportion (mathHeight), drawn by the same code as
+// the PDF (scripts/lib/math), and is drawn again when the card's width changes. Its lines use currentColor, so it
+// follows the document's light or dark palette. Nothing to cache. A block that shows its formulas loads KaTeX (as
+// MathML) and adds their height under the picture.
+const mathWatch = new WeakMap<HTMLElement, { observer: ResizeObserver; source: string; width: number }>();
 async function drawMath(host: HTMLElement, source: string) {
   const { graph } = readMath(source);
   if (!graph) throw new Error('invalid math block');
   const width = Math.round(host.clientWidth) || 640;
-  const height = Math.round(host.clientHeight) || 240;
+  const height = mathHeight(graph, width);
   let legend = '';
   if (showsFormulas(graph)) {
     const katex = (await import('katex')).default;
@@ -68,7 +70,17 @@ async function drawMath(host: HTMLElement, source: string) {
   }
   host.innerHTML = legend;
   const room = legend ? (host.firstElementChild as HTMLElement).offsetHeight : 0;
-  host.innerHTML = mathSvg(graph, { width, height: Math.max(120, height - room) }) + legend;
+  host.style.height = `${height + room}px`;
+  host.innerHTML = mathSvg(graph, { width, height }) + legend;
+  const watch = mathWatch.get(host);
+  if (watch) { watch.source = source; watch.width = width; return; }
+  const next = { source, width, observer: new ResizeObserver(() => {
+    const now = Math.round(host.clientWidth);
+    if (!host.isConnected) { next.observer.disconnect(); mathWatch.delete(host); return; }
+    if (now && Math.abs(now - next.width) > 1) void drawMath(host, next.source).catch(() => undefined);
+  }) };
+  mathWatch.set(host, next);
+  next.observer.observe(host);
 }
 
 // The drawing does not depend on the app theme, so its key has none. The key is the
@@ -319,9 +331,10 @@ export async function mountDiagrams(root: HTMLElement, onSave?: (index: number, 
       actions.append(zoomControl(picture));
       bar.append(kind, actions);
       frame.append(bar, picture);
-      const stored = readFenceHeight(`height=${job.block.dataset.height ?? ''}`);
+      // A math graph has no height of its own: it follows the width (drawMath).
+      const stored = job.lang === 'math' ? null : readFenceHeight(`height=${job.block.dataset.height ?? ''}`);
       if (stored) frame.dataset.height = String(stored);
-      frame.append(resizeHandle(picture, stored ?? 240, onSave ? (height) => {
+      if (job.lang !== 'math') frame.append(resizeHandle(picture, stored ?? 240, onSave ? (height) => {
         frame.dataset.height = String(height);
         onSave(job.index, job.lang, frame.dataset.source ?? job.source, height);
       } : undefined));

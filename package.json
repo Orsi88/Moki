@@ -1,6 +1,6 @@
 {
   "name": "quality-agents",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Portable, vendor-neutral Agent Skills for software quality engineering.",
   "license": "MIT",
@@ -177,6 +177,16 @@
       {
         "from": "scripts",
         "to": "framework/scripts"
+      },
+      {
+        "from": "node_modules/katex",
+        "to": "framework/node_modules/katex",
+        "filter": [
+          "package.json",
+          "LICENSE",
+          "dist/katex.mjs",
+          "dist/katex.js"
+        ]
       },
       {
         "from": "workspace/README.md",

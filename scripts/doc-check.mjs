@@ -10,7 +10,9 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import katex from 'katex';
 import { isMain } from './lib/is-main.mjs';
+import { INLINE_MATH } from './lib/markdown.mjs';
 import { parseKpis, parseSteps } from './lib/md-blocks.mjs';
 import { readMath } from './lib/math/math.ts';
 
@@ -67,6 +69,24 @@ export function checkMarkdown(text, { file = '', exists = existsSync } = {}) {
       if (path && file && !exists(resolve(dirname(file), path))) add(i + 1, 'error', 'missing-file', `"${path}" does not exist next to the document.`);
     }
   });
+
+  // Formulas ($…$ and $$…$$): one KaTeX cannot read is drawn as red source.
+  const badFormula = (line, tex, display) => {
+    try { katex.renderToString(tex, { displayMode: display, throwOnError: true, strict: 'ignore' }); }
+    catch (error) { add(line, 'error', 'formula', `Formula "${tex.length > 40 ? `${tex.slice(0, 39)}…` : tex}": ${String(error?.message ?? error).replace(/^KaTeX parse error: /, '')}`); }
+  };
+  for (let i = 0; i < lines.length; i++) {
+    if (inBlock(i)) continue;
+    if (/^\s*\$\$/.test(lines[i])) {
+      const start = i;
+      const buf = [lines[i].trim().slice(2)];
+      while (!/\$\$\s*$/.test(buf.at(-1)) && i + 1 < lines.length) buf.push(lines[++i]);
+      const tex = buf.join('\n').replace(/\$\$\s*$/, '').trim();
+      if (tex) badFormula(start + 1, tex, true);
+      continue;
+    }
+    for (const m of lines[i].matchAll(INLINE_MATH)) if (m[3] ?? m[4]) badFormula(i + 1, m[3] ?? m[4], m[3] !== undefined);
+  }
 
   // Tables: the separator row and the same number of cells in every row.
   const cells = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).length;

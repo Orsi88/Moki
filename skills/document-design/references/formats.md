@@ -14,6 +14,7 @@ Moki's viewer and its PDF export use a small renderer (`scripts/lib/markdown.mjs
 | Block quotes with paragraphs and lists inside (`> **Note:** …` callouts); list items continued on indented lines | Long quotes: a callout is one or two short paragraphs |
 | Links to web pages and to files (text in brackets, address in parentheses; or an address between angle brackets) | Links to headings (an address starting with #): headings have no anchors — refer to numbered sections instead |
 | Images: relative paths inside the project or embedded PNG/JPEG | Remote images |
+| Formulas in LaTeX: `$\pi r^2$` inside a line, `$$ … $$` on lines of their own (drawn by KaTeX, also in the PDF) | A `$` with a space inside (`$ x $`), or a formula KaTeX cannot read (doc-check flags it); `\$` writes a dollar sign |
 | ```` ```mermaid ````, ```` ```excalidraw ```` and ```` ```math ```` blocks (drawn by Moki) | Mermaid with HTML labels, `click` or links (strict mode) |
 | ```` ```kpi ```` indicator cards, one per line: `label | value | note | tone` (tone `good`, `bad`, `warn` or left out); ```` ```steps ```` a numbered flow in a card, one step per line (also in the PDF export) | More than about six indicators in one block; prose that repeats what the block shows |
 

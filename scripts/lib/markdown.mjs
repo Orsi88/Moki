@@ -1,7 +1,8 @@
 // Small Markdown-to-HTML renderer shared by the PDF generator and the desktop
 // app. HTML in the source is escaped, so the output never contains raw markup
-// from the document. No dependencies.
+// from the document. One dependency: KaTeX, for the formulas ($…$ and $$…$$), drawn as MathML.
 
+import katex from 'katex';
 import { headingSlugger } from './heading-anchors.ts';
 import { renderBlock } from './md-blocks.mjs';
 
@@ -14,7 +15,29 @@ const unhide = (html) => html.replace(/[\ue000-\ue07f]/g, (c) => escHtml(String.
 // Set only while markdownToHtml runs (it is synchronous): turns a relative image path into a data: URI, or null.
 let resolveImage = null;
 
+// A formula drawn as MathML (the app, the chat and the PDF's browser draw it without a stylesheet). KaTeX escapes the
+// source and, untrusted, refuses \href, \url and the HTML commands; a formula with an error shows its source in red.
+/** @param {string} tex @param {boolean} display */
+export const formula = (tex, display) => {
+  const html = katex.renderToString(tex, { displayMode: display, throwOnError: false, output: 'mathml', strict: 'ignore', maxSize: 50, maxExpand: 500 });
+  return display ? `<div class="math-block">${html}</div>` : `<span class="math-inline">${html}</span>`;
+};
+
+// $…$ in the text: the $ hugs the formula ($x$, not $ x $) and the closing $ is not followed by a digit, so
+// "costs $5 and $10" stays text (Pandoc's rule). \$ is a dollar sign; code spans are left as they are.
+export const INLINE_MATH = /(\\\$)|(`+)[\s\S]*?\2|\$\$([^$]+?)\$\$|\$(?=[^\s$])((?:\\.|[^$\\\n])+?)(?<=[^\s\\])\$(?!\d)/g;
+
 function inline(text) {
+  const formulas = [];
+  const marked = text.replace(INLINE_MATH, (m, dollar, tick, display, tex) => {
+    if (dollar || tick) return m;
+    formulas.push(formula(display ?? tex, display !== undefined));
+    return `${formulas.length - 1}`;
+  });
+  return inlineText(marked).replace(/(\d+)/g, (_, n) => formulas[Number(n)]);
+}
+
+function inlineText(text) {
   return unhide(escHtml(hide(text))
     // Relative images become data: URIs through the caller's resolver; the line below still accepts only raster data: URIs.
     // The path it came from rides along in hex (no Markdown character can touch it) and becomes data-ref, so the
@@ -114,6 +137,13 @@ function render(md) {
       out.push(diagram
         ? `<pre class="diagram" data-diagram="${diagram}"${heightAttr}><code>${code}</code></pre>`
         : `<pre${token ? ` data-lang="${token}"` : ''}><code>${code}</code></pre>`);
+    } else if (/^\s*\$\$/.test(line)) {
+      // A formula block: $$ on its own line (or $$ … $$ on one line) up to the line that ends with $$.
+      const buf = [line.trim().slice(2)];
+      i++;
+      while (!/\$\$\s*$/.test(buf.at(-1)) && i < lines.length) buf.push(lines[i++]);
+      const tex = buf.join('\n').replace(/\$\$\s*$/, '').trim();
+      if (tex) out.push(formula(tex, true));
     } else if (/^#{1,6}\s/.test(line)) {
       const level = line.match(/^#+/)[0].length;
       out.push(heading(level, line.slice(level).trim()));
@@ -178,7 +208,7 @@ function render(md) {
     } else {
       const buf = [];
       let level = 0;
-      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*```|>|\s*([-*]|\d+\.)\s+)/.test(lines[i])) {
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*```|\s*\$\$|>|\s*([-*]|\d+\.)\s+)/.test(lines[i])) {
         // Setext heading: text underlined with === (level 1) or --- (level 2). A lone --- is a rule (handled above).
         if (buf.length && /^ {0,3}(=+|-+)\s*$/.test(lines[i])) { level = lines[i].trim()[0] === '=' ? 1 : 2; i++; break; }
         buf.push(lines[i++]);
