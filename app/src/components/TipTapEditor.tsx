@@ -20,6 +20,7 @@ import { RawMarkdown, rawWords, shieldFrontMatter, shieldLosses } from '../md-ra
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { createDebouncer, onFlushEdits } from '../debounce';
 import { DiagramFence } from './DiagramFence';
+import { MathFormulas } from './MathFormula';
 import { CardFence } from './CardFence';
 import { MokiCodeBlock } from './CodeBlockCard';
 import { IconTrash } from './Icons';
@@ -42,7 +43,7 @@ const toEditor = (body: string) => encodeCommentMarks(shieldFrontMatter(body));
 export type TipTapCommand =
   | 'bold' | 'italic' | 'strike' | 'h1' | 'h2' | 'h3'
   | 'list' | 'numbered' | 'checklist' | 'quote' | 'code' | 'codeBlock'
-  | 'divider' | 'link' | 'table' | 'diagram' | 'drawing' | 'math' | 'math3d' | 'slash' | 'mention';
+  | 'divider' | 'link' | 'table' | 'diagram' | 'drawing' | 'math' | 'math3d' | 'formula' | 'formulaInline' | 'slash' | 'mention';
 
 // The selected text, for a comment: where it is in the document and on screen, or why it cannot be commented.
 export interface EditorSelection { from: number; to: number; rect: { left: number; top: number; bottom: number }; why: string }
@@ -341,6 +342,8 @@ const applyCommand = (editor: Editor, name: TipTapCommand) => {
     case 'drawing': return drawing('excalidraw', EXCALIDRAW_STARTER);
     case 'math': return drawing('math', MATH_STARTER);
     case 'math3d': return drawing('math', MATH3D_STARTER);
+    case 'formula': return chain.insertContent({ type: 'mathBlock', attrs: { tex: '' } }).run();
+    case 'formulaInline': return chain.insertContent({ type: 'mathInline', attrs: { tex: '' } }).run();
     case 'slash': return chain.insertContent('/').run();
     case 'mention': return chain.insertContent('@').run();
     default: return false;
@@ -348,6 +351,8 @@ const applyCommand = (editor: Editor, name: TipTapCommand) => {
 };
 
 const SLASH: { id: TipTapCommand; label: string; words: string; glyph: string }[] = [
+  { id: 'formula', label: 'Formula', words: 'formula equacao equation expressao expression latex katex matematica math', glyph: '∑' },
+  { id: 'formulaInline', label: 'Formula in the line', words: 'formula equacao equation expressao expression latex katex matematica math inline linha', glyph: '𝑥²' },
   { id: 'drawing', label: 'Drawing', words: 'excalidraw desenho drawing', glyph: '✎' },
   { id: 'math', label: 'Math graph', words: 'math grafico graph funcao function plano cartesiano geometria', glyph: '∿' },
   { id: 'math3d', label: '3D math graph', words: '3d tridimensional superficie surface espaco space vetor plano', glyph: '⬡' },
@@ -481,6 +486,7 @@ export const TipTapEditor = forwardRef<TipTapHandle, Props>(function TipTapEdito
       TaskList,
       TaskItem.configure({ nested: true, HTMLAttributes: { class: 'task-item' } }),
       DiagramFence,
+      ...MathFormulas,
       CardFence,
       MdCommentMark,
       ...RawMarkdown,

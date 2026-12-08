@@ -151,6 +151,8 @@ export function useMarkdownEditing(editor: RefObject<HTMLTextAreaElement | null>
     { id: 'code', label: t('Code block'), glyph: <IconCode size={15} />, words: 'codigo', run: codeBlock },
     { id: 'diagram', label: t('Diagram'), glyph: '◇', words: 'mermaid diagrama flowchart', run: () => fence('mermaid', MERMAID_STARTER) },
     { id: 'drawing', label: t('Drawing'), glyph: '✎', words: 'excalidraw desenho drawing', run: () => fence('excalidraw', EXCALIDRAW_STARTER) },
+    { id: 'formula', label: t('Formula'), glyph: '∑', words: 'formula equacao equation expressao expression latex katex matematica math', run: () => insert(`${lineStart() ? '' : '\n'}$$\nx^2\n$$\n`, [lineStart() ? 3 : 4, lineStart() ? 6 : 7]) },
+    { id: 'formulaInline', label: t('Formula in the line'), glyph: '𝑥²', words: 'formula equacao equation expressao expression latex katex matematica math inline linha', run: () => insert('$x^2$', [1, 4]) },
     { id: 'math', label: t('Math graph'), glyph: '∿', words: 'math grafico graph funcao function plano cartesiano geometria', run: () => fence('math', MATH_STARTER) },
     { id: 'math3d', label: t('3D math graph'), glyph: '⬡', words: '3d tridimensional superficie surface espaco space vetor plano', run: () => fence('math', MATH3D_STARTER) },
     { id: 'table', label: t('Table'), glyph: TABLE_ICON, words: 'tabela', run: table },

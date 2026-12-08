@@ -135,3 +135,19 @@ test('a math graph is drawn without waiting for Mermaid, and the PDF gets it as 
   assert.equal(diagramSources(pdf).length, 0);
   assert.equal(replaceDiagram('```math\n{}\n```\n', 0, 'math', '{"objects":[]}'), '```math\n{"objects":[]}\n```\n');
 });
+
+test('math graphs take the width they have and a height in proportion, on screen and in the PDF', async () => {
+  const { readMath, mathRatio, mathHeight } = await import('../scripts/lib/math/math.ts');
+  const graph = (source: string) => readMath(source).graph!;
+  assert.equal(mathRatio(graph('{"view":{"x":[-10,10],"y":[-6,6]},"objects":[]}')), 0.6);
+  assert.equal(mathRatio(graph('{"view":{"x":[-10,10],"y":[-1,1]},"objects":[]}')), 0.45); // never a strip
+  assert.equal(mathRatio(graph('{"view":{"x":[-1,1],"y":[-10,10]},"objects":[]}')), 0.9); // never a tower
+  const space = graph('{"view":{"3d":true,"x":[-3,3],"y":[-3,3],"z":[-3,3]},"objects":[]}');
+  assert.equal(mathRatio(space), 0.75);
+  assert.equal(mathHeight(space, 1200), 900); // a wide document gets a large graph
+  assert.equal(mathHeight(space, 200), 240); // a narrow panel keeps it readable
+  // The PDF draws it 640 wide and in proportion; a height= on the fence no longer decides.
+  const pdf = inlineMathGraphs(markdownToHtml('```math height=150\n{"view":{"x":[-10,10],"y":[-6,6]},"objects":[]}\n```'));
+  const svg = Buffer.from(/base64,([^"]+)"/.exec(pdf)![1], 'base64').toString('utf8');
+  assert.match(svg, /viewBox="0 0 640 384"/);
+});

@@ -60,6 +60,9 @@ img.diagram { display: block; max-width: 100%; height: auto; margin: 8pt 0; }
 .math-formulas { list-style: none; margin: -4pt 0 8pt; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4pt 14pt; break-before: avoid; }
 .math-formulas li { display: flex; align-items: center; gap: 4pt; margin: 0; }
 .math-formula-key { width: 8pt; height: 8pt; border-radius: 2pt; }
+math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math; }
+.math-block { margin: 8pt 0; text-align: center; overflow-x: auto; break-inside: avoid; }
+.math-block math { font-size: 1.15em; }
 .md-kpis { display: flex; flex-wrap: wrap; gap: 6pt; margin: 6pt 0 8pt; page-break-inside: avoid; }
 .md-kpi { flex: 1 1 110pt; display: flex; flex-direction: column; padding: 5pt 8pt; border: 1px solid ${s.table.border}; border-radius: 5pt; }
 .md-kpi-label, .md-kpi-note { font-size: 0.82em; color: #555; }
@@ -125,7 +128,8 @@ if (isMain(import.meta.url, ['pdf.mjs'])) {
   try {
     execFileSync(browser, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, '--no-pdf-header-footer', `--print-to-pdf=${pdfPath}`, pathToFileURL(htmlPath).href], { stdio: 'ignore', timeout: 120000 });
   } finally {
-    rmSync(profile, { recursive: true, force: true });
+    // Edge can hold its profile for a moment after it exits: retry, and never fail a PDF that was written for it.
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* a temporary folder left behind */ }
   }
   if (!existsSync(pdfPath)) { console.error(`Browser did not produce ${pdfPath}. HTML is at ${htmlPath}.`); process.exit(1); }
   console.log(`Wrote ${pdfPath} (source HTML: ${htmlPath})`);

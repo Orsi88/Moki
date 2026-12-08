@@ -19,7 +19,19 @@ export function readMath(source: string): { graph: MathGraph | null; problems: S
   return { graph: scene ? { kind: '2d', scene } : null, problems };
 }
 
-export const mathSvg = (g: MathGraph, size: { width: number; height: number }): string =>
+// Height over width of a graph's picture: the card and the PDF page give it their whole width and this height, so
+// the graph grows with the room it has. 2D: the view's own shape (y span over x span), kept between 0.45 and 0.9;
+// 3D: 0.75. MATH_MIN_HEIGHT keeps it readable in a narrow panel.
+export const MATH_MIN_HEIGHT = 240;
+export function mathRatio(g: MathGraph): number {
+  if (g.kind === '3d') return 0.75;
+  const { x, y } = g.scene.view;
+  const ratio = (y[1] - y[0]) / (x[1] - x[0]);
+  return Number.isFinite(ratio) ? Math.min(0.9, Math.max(0.45, ratio)) : 0.6;
+}
+export const mathHeight = (g: MathGraph, width: number): number => Math.max(MATH_MIN_HEIGHT, Math.round(width * mathRatio(g)));
+
+export const mathSvg =(g: MathGraph, size: { width: number; height: number }): string =>
   g.kind === '3d' ? renderSvg3(g.scene, size) : renderSvg(g.scene, size);
 
 export const mathFormulas = (g: MathGraph, tex: (latex: string) => string): string =>

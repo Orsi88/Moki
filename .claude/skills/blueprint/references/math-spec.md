@@ -3,7 +3,7 @@
 A ```` ```math ```` block is a Cartesian plane written as JSON. Moki draws it in the document, the chat and the PDF, opens it in its plane editor, and computes the mathematics of each object: the equation of a line or circle, lengths, areas, perimeters.
 
 ```text
-```math height=320
+```math
 {"view":{"x":[-6,6],"y":[-4,4],"grid":true,"axes":true},
  "objects":[
   {"id":"A","type":"point","x":1,"y":3},
@@ -22,7 +22,7 @@ A ```` ```math ```` block is a Cartesian plane written as JSON. Moki draws it in
 | `grid`, `axes` | Show the grid, the axes with their numbers | `true` |
 | `formulas` | Show the formula of each visible function, line, segment, circle and polygon (area) under the graph, in the document and in the PDF | off |
 
-Both axes use one scale, so a circle stays round: the shorter range grows to fill the picture. `height=` on the fence line sets the height of the picture in the document (120 to 1200).
+Both axes use one scale, so a circle stays round: the shorter range grows to fill the picture. The picture takes the whole width of the document and a height in proportion: the y range over the x range (between 0.45 and 0.9), 0.75 for a 3D graph; choose the ranges for the shape you want. A `height=` on the fence line is ignored.
 
 ## Objects
 

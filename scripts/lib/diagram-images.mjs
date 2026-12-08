@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import katex from 'katex';
-import { mathFormulas, mathSvg, readMath } from './math/math.ts';
+import { mathFormulas, mathHeight, mathSvg, readMath } from './math/math.ts';
 
 const MAX = 30;
 const MAX_SOURCE = 200_000;
@@ -17,13 +17,14 @@ function decode(html) {
   return html.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 }
 
-// A math graph needs no browser: the same code as the app draws it here, as a vector picture at the block's height.
+// A math graph needs no browser: the same code as the app draws it here, as a vector picture the width of the page
+// and the height in proportion (mathHeight), as on screen.
 // A block that cannot be read stays as code, like a diagram that fails.
 export function inlineMathGraphs(html) {
-  return html.replace(/<pre class="diagram" data-diagram="math"(?:\s+data-height="(\d+)")?><code>([\s\S]*?)<\/code><\/pre>/g, (full, height, code) => {
+  return html.replace(/<pre class="diagram" data-diagram="math"(?:\s+data-height="\d+")?><code>([\s\S]*?)<\/code><\/pre>/g, (full, code) => {
     const { graph } = readMath(decode(code).slice(0, MAX_SOURCE));
     if (!graph) return full;
-    const svg = mathSvg(graph, { width: 640, height: Math.min(900, Number(height) || 360) });
+    const svg = mathSvg(graph, { width: 640, height: mathHeight(graph, 640) });
     // The formulas, when the block asks for them, go under the picture as MathML: the PDF's browser draws it.
     const legend = mathFormulas(graph, (latex) => katex.renderToString(latex, { throwOnError: false, output: 'mathml' }));
     return `<img class="diagram" alt="Graph" src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}">${legend}`;

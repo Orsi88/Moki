@@ -3025,3 +3025,22 @@ span.mcp-row-main { cursor: default; }
   .ops-run-card, .ops-run-badge, .ops-arrow.taken, .ops-medal, .ops-player, .ops-player-avatar, .ops-summary-bar > span { animation: none !important; transition: none !important; }
   .ops-confetti { display: none; }
 }
+
+/* Formulas ($…$ and $$…$$): MathML drawn by the browser, in the reading view, the chat and the formatted editor. */
+math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math; }
+.math-block { display: block; margin: 10px 0; text-align: center; overflow-x: auto; }
+.math-block math { font-size: 1.15em; }
+.math-node { position: relative; }
+.math-node-shown { cursor: pointer; border-radius: 4px; }
+.math-node-shown:hover, .math-node.on > .math-node-shown { background: var(--accent-soft); }
+.math-block > .math-node-shown { display: block; padding: 4px 0; }
+.math-edit { position: absolute; z-index: 30; left: 0; top: calc(100% + 4px); display: flex; flex-direction: column; gap: 6px; width: min(460px, 80vw);
+  padding: 8px; text-align: left; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); cursor: default; }
+.math-block > .math-edit { left: 50%; transform: translateX(-50%); }
+.math-edit-tools { display: flex; flex-wrap: wrap; gap: 2px; }
+.math-edit-symbols { padding-top: 4px; border-top: 1px solid var(--border); }
+.math-edit-tool { min-width: 26px; height: 26px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--text); font: 14px "Cambria Math", serif; cursor: pointer; }
+.math-edit-tool:hover, .math-edit-tool:focus-visible { border-color: var(--border); background: var(--accent-soft); }
+.math-edit-source { width: 100%; box-sizing: border-box; resize: vertical; font: 13px ui-monospace, Consolas, monospace; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 6px; }
+.math-edit-preview { min-height: 28px; text-align: center; overflow-x: auto; }
+.math-edit-preview:empty { display: none; }
