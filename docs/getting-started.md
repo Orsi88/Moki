@@ -12,9 +12,17 @@ From nothing to your first request to the AI, in about five minutes.
 
 The first launch creates **Documents\Moki**: the app files and your `workspace/`, where projects live. A newer installer refreshes the app files and never touches `workspace/` and `workspaces/`; uninstalling keeps them too.
 
-### macOS and Linux
+### macOS
 
-Run Moki from the source — see [From the source](#from-the-source) below.
+1. On [Releases](https://github.com/Orsi88/Moki/releases), download the `.dmg` for your Mac: `arm64` for Apple silicon (M1 and later), `x64` for Intel.
+2. Open it and drag **Moki** to **Applications**.
+3. The app is not signed by Apple yet: the first time, right-click **Moki** in Applications and choose **Open**, then **Open** again. After that it opens normally.
+
+### Linux
+
+On [Releases](https://github.com/Orsi88/Moki/releases), download the `.AppImage` (any distribution: make it executable with `chmod +x` and run it), the `.deb` (Debian, Ubuntu: `sudo apt install ./file.deb`) or the `.rpm` (Fedora, openSUSE: `sudo dnf install ./file.rpm`).
+
+The macOS and Linux installers are built by GitHub on those systems for each release; Moki is developed and tested on Windows. You can also run it from the source — see [From the source](#from-the-source) below.
 
 ### Your AI tool
 

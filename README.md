@@ -104,7 +104,7 @@ Moki includes ready-made workflows for software quality, requirements, research,
 2. Install at least one AI tool you want to use.
 3. For VS Code, download [moki-0.8.1.vsix](https://github.com/Orsi88/Moki/releases/download/v0.8.1/moki-0.8.1.vsix) and install it with `code --install-extension moki-0.8.1.vsix`.
 
-Your projects live in **Documents\Moki** by default. A newer installer refreshes the app without touching your workspaces. For macOS, Linux and running from source, see [Getting started](https://github.com/Orsi88/moki/wiki/Getting-started).
+Your projects live in **Documents\Moki** by default. A newer installer refreshes the app without touching your workspaces. For macOS (`.dmg`) and Linux (`.AppImage`, `.deb`, `.rpm`), download from [Releases](https://github.com/Orsi88/Moki/releases); details and running from source in [Getting started](https://github.com/Orsi88/moki/wiki/Getting-started).
 
 ## Documentation
 

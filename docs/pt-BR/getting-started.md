@@ -12,9 +12,17 @@ Do zero ao seu primeiro pedido para a IA, em uns cinco minutos.
 
 A primeira abertura cria **Documentos\Moki**: os arquivos do app e a sua `workspace/`, onde ficam os projetos. Um instalador mais novo atualiza os arquivos do app e nunca mexe em `workspace/` e `workspaces/`; desinstalar também mantém essas pastas.
 
-### macOS e Linux
+### macOS
 
-Rode o Moki a partir do código — veja [A partir do código](#a-partir-do-código), mais abaixo.
+1. Em [Releases](https://github.com/Orsi88/Moki/releases), baixe o `.dmg` do seu Mac: `arm64` para chip Apple (M1 em diante), `x64` para Intel.
+2. Abra o arquivo e arraste o **Moki** para **Aplicativos**.
+3. O app ainda não tem assinatura da Apple: na primeira vez, clique com o botão direito no **Moki** em Aplicativos e escolha **Abrir**, e depois **Abrir** de novo. Das próximas vezes ele abre normalmente.
+
+### Linux
+
+Em [Releases](https://github.com/Orsi88/Moki/releases), baixe o `.AppImage` (qualquer distribuição: dê permissão de execução com `chmod +x` e rode), o `.deb` (Debian, Ubuntu: `sudo apt install ./arquivo.deb`) ou o `.rpm` (Fedora, openSUSE: `sudo dnf install ./arquivo.rpm`).
+
+Os instaladores de macOS e Linux são gerados pelo GitHub nesses sistemas a cada release; o Moki é desenvolvido e testado no Windows. Também dá para rodar a partir do código — veja [A partir do código](#a-partir-do-código), mais abaixo.
 
 ### A sua ferramenta de IA
 
