@@ -1,0 +1,80 @@
+name: release-installers
+
+# Builds the Linux and macOS installers on their own systems (node-pty is compiled for the system it runs on, and a
+# .dmg can only be made on macOS) and attaches them to the release. The Windows installer and the VS Code extension
+# are attached by hand when the release is created. Run it by hand for a release that already exists.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (for example v0.8.1)
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            dist: dist:linux
+          - os: macos-latest      # Apple silicon
+            dist: dist:mac
+          - os: macos-15-intel    # Intel
+            dist: dist:mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: rpm (for the .rpm package)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build the app
+        run: npm run app:build
+      - name: Build the installers
+        # Not signed: no Apple Developer certificate (macOS asks to confirm the first opening).
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        # The .dmg is named by its architecture (arm64, x64), so the two Macs never write the same file.
+        run: npm run ${{ matrix.dist }} -- --publish never '-c.mac.artifactName=${productName}-${version}-${arch}.${ext}'
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(release/*.AppImage release/*.deb release/*.rpm release/*.dmg)
+          ls -la "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --clobber
+
+  checksums:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: SHA256SUMS.txt for every file of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir files && cd files
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"
+          rm -f SHA256SUMS.txt
+          sha256sum --binary * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
