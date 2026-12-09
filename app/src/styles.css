@@ -2973,7 +2973,7 @@ span.mcp-row-main { cursor: default; }
 
 /* A run, alive (OperationRunBoard, OperationArena): the step at work glows, the arrows taken flow, a step waiting for
    approval rings its bell, a done one pops its check, a failed one shakes once. */
-.ops-run-card { position: relative; transition: transform 0.2s, box-shadow 0.2s; }
+.ops-run-card { transition: transform 0.2s, box-shadow 0.2s; } /* absolute, from .ops-card: the board keeps its drawing */
 .ops-run-card.running { animation: ops-glow 1.6s ease-in-out infinite; }
 .ops-run-card.failed { animation: ops-shake 0.5s ease-in-out 1; }
 .ops-run-badge { margin-left: auto; font-size: 14px; line-height: 1; }
@@ -3000,29 +3000,10 @@ span.mcp-row-main { cursor: default; }
 .ops-confetti i:nth-child(3n+1) { background: var(--warn); }
 @keyframes ops-fall { to { transform: translateY(170px) rotate(540deg); opacity: 0; } }
 
-.ops-arena { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 14px; }
-.ops-player { --state: var(--border); display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-left: 4px solid var(--state);
-  border-radius: 12px; background: var(--bg-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform 0.2s, opacity 0.2s; }
-.ops-player:hover { transform: translateY(-2px); }
-.ops-player.on { box-shadow: inset 0 0 0 1px var(--accent); }
-.ops-player.done { --state: var(--ok); }
-.ops-player.running, .ops-player.ready { --state: var(--accent); }
-.ops-player.asking, .ops-player.awaiting-approval { --state: var(--warn); }
-.ops-player.failed { --state: var(--danger, #dc2626); }
-.ops-player.pending { opacity: 0.75; }
-.ops-player.skipped, .ops-player.cancelled { opacity: 0.45; }
-.ops-player-avatar { flex: none; }
-.ops-player.running .ops-player-avatar { animation: ops-bob 1.2s ease-in-out infinite; }
-.ops-player.done .ops-player-avatar { animation: ops-pop 0.45s cubic-bezier(.2, 1.6, .5, 1) 1; }
-.ops-player-body { min-width: 0; display: grid; gap: 4px; }
-.ops-player-name { font-weight: 650; }
-.ops-player-say { position: relative; padding: 5px 8px; border-radius: 10px; background: var(--bg-3); overflow-wrap: anywhere; }
-.ops-player-say::before { content: ''; position: absolute; left: -5px; top: 9px; border: 5px solid transparent; border-left: 0; border-right-color: var(--bg-3); }
-.ops-player-stats { display: flex; flex-wrap: wrap; gap: 8px; }
 @keyframes ops-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ops-run-card, .ops-run-badge, .ops-arrow.taken, .ops-medal, .ops-player, .ops-player-avatar, .ops-summary-bar > span { animation: none !important; transition: none !important; }
+  .ops-run-card, .ops-run-badge, .ops-arrow.taken, .ops-medal, .ops-roster-avatar, .ops-summary-bar > span { animation: none !important; transition: none !important; }
   .ops-confetti { display: none; }
 }
 
@@ -3044,3 +3025,101 @@ math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math; 
 .math-edit-source { width: 100%; box-sizing: border-box; resize: vertical; font: 13px ui-monospace, Consolas, monospace; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 6px; }
 .math-edit-preview { min-height: 28px; text-align: center; overflow-x: auto; }
 .math-edit-preview:empty { display: none; }
+
+/* Operation run: what it needs from you now, on top. */
+.ops-now { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; padding: 12px 14px; border-left: 4px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ops-now.warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.ops-now.err { border-left-color: var(--err); background: color-mix(in srgb, var(--err) 8%, transparent); }
+.ops-now p { margin: 0; }
+.ops-now textarea { width: 100%; }
+.ops-now-choices { display: flex; flex-direction: column; gap: 6px; }
+.ops-finish { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ops-finish-files { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow: auto; }
+.ops-run-card-activity { color: var(--muted); }
+.ops-run-card-activity.silent { color: var(--warn); font-weight: 600; }
+.ops-run-card-term { position: absolute; right: 6px; bottom: 6px; }
+
+/* The operation's conversation beside the board: Moki's lines, the agents' questions (left, with their cat), yours (right),
+   and what the run needs from you at the bottom. */
+.ops-run-panel.chat { overflow: hidden; }
+.ops-run-panel .view-toggle { align-self: flex-start; }
+.ops-run-step { display: flex; flex-direction: column; gap: 12px; }
+.ops-chat { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+.ops-run:not(.docked) .ops-chat { max-height: calc(100vh - 280px); }
+.ops-chat-log { flex: 1; min-height: 120px; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+.ops-chat-msg.agent { display: flex; gap: 8px; align-items: flex-start; }
+.ops-chat-avatar { flex: none; }
+.ops-chat-bubble { padding: 8px 10px; border-radius: 10px; background: var(--bg-3, color-mix(in srgb, var(--text) 6%, transparent)); max-width: 92%; overflow-wrap: anywhere; }
+.ops-chat-msg.agent .ops-chat-bubble { border-top-left-radius: 2px; border-left: 3px solid var(--warn); }
+.ops-chat-msg.you { display: flex; justify-content: flex-end; }
+.ops-chat-msg.you .ops-chat-bubble { border-top-right-radius: 2px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.ops-chat-who { margin-bottom: 2px !important; }
+.ops-chat-msg.you .ops-chat-who { text-align: right; margin: 2px 0 0 !important; }
+.ops-chat-quote { margin-top: 4px !important; padding-left: 8px; border-left: 2px solid var(--border); font-style: italic; }
+.ops-chat-files { margin: 2px 0 0; padding-left: 18px; }
+.ops-chat-md > :first-child { margin-top: 0; }
+.ops-chat-md > :last-child { margin-bottom: 0; }
+/* Compact Markdown in the conversation: headings at text size, tight lists; a long question is clipped until opened. */
+.ops-chat-md { font-size: 0.9rem; line-height: 1.45; }
+.ops-chat-md :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; font-weight: 700; margin: 8px 0 4px; line-height: 1.35; border: 0; padding: 0; }
+.ops-chat-md :is(p, ul, ol, pre, blockquote, table) { margin: 4px 0; }
+.ops-chat-md :is(ul, ol) { padding-left: 18px; }
+.ops-chat-md li + li { margin-top: 2px; }
+.ops-chat-md pre { white-space: pre-wrap; font-size: 0.85em; }
+.ops-chat-md:not(.open) { max-height: 220px; overflow: hidden; }
+.ops-chat-md.clipped { mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+.ops-chat-bubble { width: 100%; }
+.ops-chat-msg.agent .ops-chat-bubble { flex: 1; min-width: 0; }
+.ops-chat-msg.you .ops-chat-bubble { width: auto; max-width: 85%; font-size: 0.9rem; }
+.ops-chat-time { font-size: 0.8rem; font-variant-numeric: tabular-nums; padding-top: 1px; }
+.ops-chat-log { gap: 6px; }
+.ops-chat-msg.agent, .ops-chat-msg.you { margin: 4px 0; }
+/* Mini chat: Moki's lines folded like the chat's "Tools used", the chat's message box smaller, the moment's actions above it. */
+.ops-chat-events { margin: 2px 0; font-size: 12px; }
+.ops-chat-events summary { display: flex; gap: 2px; align-items: baseline; list-style-position: inside; white-space: nowrap; overflow: hidden; }
+.ops-chat-events summary > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.ops-chat-events.waiting summary, .ops-chat-events.decision summary { color: var(--warn); }
+.ops-chat-events.failed summary { color: var(--err); }
+.ops-chat-events ul { margin: 4px 0 2px; }
+.ops-chat-time { display: inline-block; min-width: 38px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ops-chat-msg.you .ops-chat-bubble .chat-files, .ops-chat-hint .chat-files { margin-top: 4px; }
+.ops-chat-now { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ops-chat-hint { font-size: 0.85rem; line-height: 1.4; }
+.ops-chat-hint p { margin: 2px 0 0; }
+.ops-chat-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ops-chat-actions:empty { display: none; }
+.ops-mini-compose { padding: 0; }
+.ops-mini-compose .chat-compose-box { border-radius: 14px; padding: 4px 4px 4px 6px; }
+.ops-mini-compose .chat-compose-row textarea { padding: 5px 2px; font-size: 0.9rem; }
+.ops-mini-compose .chat-send { width: 30px; height: 30px; }
+.ops-chat-bubble p { margin: 0; }
+/* The steps under the board: one quiet line each (the board draws the flow), the step's state as a coloured edge. */
+.ops-roster { list-style: none; margin: 14px 0 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.ops-roster li + li { border-top: 1px solid var(--border); }
+.ops-roster-row { width: 100%; display: grid; grid-template-columns: 26px minmax(140px, 1.2fr) minmax(0, 2fr) auto; gap: 10px; align-items: center; padding: 6px 12px; border: 0; border-left: 3px solid transparent; background: transparent; color: inherit; text-align: left; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.ops-roster-row:hover, .ops-roster-row.on { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.ops-roster-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ops-roster-row.running { border-left-color: var(--accent); }
+.ops-roster-row.asking, .ops-roster-row.awaiting-approval { border-left-color: var(--warn); }
+.ops-roster-row.asking .ops-roster-say, .ops-roster-row.awaiting-approval .ops-roster-say { color: var(--warn); }
+.ops-roster-row.done { border-left-color: var(--ok, #6fbf73); }
+.ops-roster-row.failed { border-left-color: var(--err); }
+.ops-roster-row.failed .ops-roster-say { color: var(--err); }
+.ops-roster-row.pending, .ops-roster-row.skipped { opacity: 0.7; }
+.ops-roster-name, .ops-roster-say { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-roster-stats { display: flex; gap: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) { .ops-roster-row.running .ops-roster-avatar { animation: ops-roster-bob 1.6s ease-in-out infinite; } }
+@keyframes ops-roster-bob { 50% { transform: translateY(-2px); } }
+/* The chat's Markdown inside the operation's conversation, compact (more specific than chat.css's .chat-markdown). */
+.ops-chat-md .chat-markdown { font-size: 0.9rem; line-height: 1.45; }
+.ops-chat-md .chat-markdown :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; font-weight: 700; margin: 8px 0 4px; line-height: 1.35; }
+.ops-chat-md .chat-markdown p { margin: 0 0 6px; }
+.ops-chat-md .chat-markdown :is(ul, ol) { margin: 0 0 6px; padding-left: 18px; }
+.ops-chat-md .chat-markdown li + li { margin-top: 2px; }
+.ops-chat-md .chat-markdown hr { margin: 8px 0; }
+.ops-chat-md .chat-markdown pre { padding: 8px; }
+.ops-chat-md .chat-markdown > :first-child { margin-top: 0; }
+.ops-chat-md .chat-markdown > :last-child { margin-bottom: 0; }
+/* The same columns on every line (the time column no longer pushes the others). */
+.ops-roster-row { grid-template-columns: 22px minmax(0, 2fr) minmax(0, 3fr) 120px; }
+.ops-roster-stats { justify-content: flex-end; }

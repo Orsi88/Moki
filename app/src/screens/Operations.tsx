@@ -141,6 +141,12 @@ export function Operations({ tools }: Props) {
     if (agent) return agentFace(agent.name, agent.description).label;
     return (draft?.steps.find((s) => s.id === stepId)?.agent ?? stepId).replace(/^\w+:/, '');
   };
+  // The lane under the middle of a card: the step's role when none is written.
+  const laneUnder = (x: number) => {
+    let left = 0;
+    for (const l of draft?.lanes ?? []) { if (x + CARD_W / 2 < left + l.width) return l.name; left += l.width; }
+    return '';
+  };
   const outcomesOf = (stepId: string) => agentOf(stepId)?.outcomes ?? [];
   const dotsOf = (stepId: string) => dotsFor(outcomesOf(stepId));
   const heightOf = (stepId: string) => cardHeight(outcomesOf(stepId));
@@ -470,11 +476,11 @@ export function Operations({ tools }: Props) {
                       onPointerDown={(e) => startMove(e, s.id)} onKeyDown={(e) => { if (e.key === 'Enter') setSel({ kind: 'step', id: s.id }); }}>
                       <div className="ops-card-head">
                         {n >= 0 && <span className="ops-card-n">{n + 1}</span>}
-                        <span className="ops-card-name">{stepName(s.id)}</span>
+                        <span className="ops-card-name">{s.role || stepName(s.id)}</span>
                         {check?.start === s.id && <span className="ops-card-start">{t('Start')}</span>}
                       </div>
                       <div className="ops-card-meta muted small">
-                        {agent ? <>{t('{i} in · {o} out', { i: agent.inputs.length, o: agent.outputs.length })} · {aiName(agent.ai)}</> : t('Agent not available')}
+                        {agent ? <>{s.role ? `${stepName(s.id)} · ` : ''}{t('{i} in · {o} out', { i: agent.inputs.length, o: agent.outputs.length })} · {aiName(agent.ai)}</> : t('Agent not available')}
                       </div>
                       {executes && <span className="pill pill-warn ops-card-pill">{t('Executes via MCP')}</span>}
                       {dotsOf(s.id).map((w) => (
@@ -583,6 +589,12 @@ export function Operations({ tools }: Props) {
                         </span>
                       </header>
                       <div className="ops-panel-body">
+                        <label className="field">
+                          <span>{t('Role in this operation')}</span>
+                          <input value={selectedStep.role ?? ''} maxLength={40} placeholder={laneUnder(selectedStep.x) || t('e.g. Review the stories')}
+                            onChange={(e) => update((d) => ({ ...d, steps: d.steps.map((s) => (s.id === selectedStep.id ? { ...s, role: e.target.value } : s)) }))} />
+                          <span className="muted small">{t('What this agent does here. The run, the start form and the request to the agent call the step by it. Empty: the lane name.')}</span>
+                        </label>
                         {agent && <p className="muted small ops-description">{agent.description}</p>}
                         {agent && (
                           <>

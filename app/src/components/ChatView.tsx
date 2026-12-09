@@ -3,7 +3,7 @@
 // in an answer (presentation, spreadsheet, page) opens over the conversation, in an isolated viewer, by itself when
 // the answer that made it ends. The files an answer names show under it (pictures with a preview), the person's
 // attachments with their message; what the AI is doing shows while it works.
-import { useCallback, useEffect, useId, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, CHAT_NAMES, CHAT_TOOLS, type ArtifactStatus, type ChatFile, type ChatState, type ToolInfo } from '../api';
 
 type ChatToolCall = { name: string; summary: string; ok?: boolean };
@@ -18,13 +18,12 @@ import { IconArrowDown, IconArrowLeft, IconArrowUp, IconChat, IconCheck, IconCop
 import { Modal } from './Modal';
 import { MarkdownBody } from './MarkdownBody';
 import { flattenTree, useFileMention } from './useFileMention';
+import { AttachmentChips, useAttachments } from './useAttachments';
 import './chat.css';
 
 const SAFETY_POLL_MS = 2000; // while answering, in case a change notice was missed
 const RENDER_EVERY_MS = 300; // an answer arriving is formatted at most this often
 const COMPOSE_MAX_PX = 200; // the message box grows with its text up to this height
-// Files dragged from the project tree (FileTree): their project-relative paths, one per line.
-const TREE_DRAG = 'application/x-moki-move';
 // Starting points in an empty conversation: a click puts the text in the message box (it is not sent).
 const SUGGESTIONS = ['Summarize what this project already knows and what is missing.', 'Which test scenarios fit the stories in the inbox?', 'Review the latest delivery and tell me what to check.'];
 const ARTIFACT = /https:\/\/claude\.ai\/(?:code\/)?artifacts?\/[\w-]+/g;
@@ -37,8 +36,6 @@ interface Props {
   onTitle: (tab: string, title: string) => void;
   onLink: (href: string) => void;
 }
-// An attachment in the message box: its path in the project once saved, a preview for a picture, an error.
-interface Draft { key: number; name: string; path: string; image: boolean; preview?: string; error?: string }
 
 // What a tool call means for the person: "Consulting the project context", "Reading context/rules.md"…
 // MCP tools are named mcp__<server>__<tool> by Claude Code and <server>.<tool> by Codex.
@@ -76,7 +73,6 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
   const [customModel, setCustomModel] = useState(false);
   const [customDraft, setCustomDraft] = useState('');
   const [draft, setDraft] = useState(() => recall(`${prefix}:draft`) || '');
-  const [attachments, setAttachments] = useState<Draft[]>([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [artifact, setArtifact] = useState<string | null>(null);
@@ -85,11 +81,10 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
   const [historyError, setHistoryError] = useState('');
   const historyTitle = useId();
   const [copied, setCopied] = useState<number | null>(null);
-  const [dropping, setDropping] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const { attachments, addFiles, addFromTree, remove, sent: dropSent, dropping, dropProps, onPaste, ready, waiting } = useAttachments(project, box);
   const picker = useRef<HTMLInputElement>(null);
   const lastPending = useRef<number | null>(null);
-  const attachKey = useRef(0);
   const loadHistory = useCallback(() => api.chats(project).then(setHistory), [project]);
   // @ in the message box: the project's files, a pick becomes an attachment (the @text goes away).
   const [projectFiles, setProjectFiles] = useState<string[]>([]);
@@ -214,73 +209,12 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
     void deliver(question.text, state.record.tool, state.record.id, question.label, question.attachments);
   };
 
-  // Attachments: pictures pasted, files dropped or picked from the computer (saved in the project's temporary/ from
-  // their bytes), files dragged from the project tree. Each shows in the message box until it is sent or removed.
-  const add = (name: string, image: boolean, save: () => Promise<string>, preview?: string) => {
-    const key = ++attachKey.current;
-    setAttachments((list) => [...list, { key, name, path: '', image, preview }]);
-    void save().then((path) => setAttachments((list) => list.map((a) => (a.key === key ? { ...a, path } : a))))
-      .catch((e: Error) => setAttachments((list) => list.map((a) => (a.key === key ? { ...a, error: e.message } : a))));
-  };
-  const addFiles = (files: File[]) => {
-    for (const f of files) {
-      const image = f.type.startsWith('image/');
-      add(f.name || t('Pasted picture'), image, async () => {
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        if (image && !f.name) { // a picture pasted from the clipboard: saved like a terminal's print
-          const [file] = await api.chatFiles(project, [await api.savePastedImage(project, bytes, f.type)]);
-          return file.path;
-        }
-        return api.saveAttachment(project, f.name, bytes);
-      }, image ? URL.createObjectURL(f) : undefined);
-    }
-  };
-  const addFromTree = (paths: string[]) => {
-    for (const path of paths) {
-      const name = path.split('/').pop() ?? path;
-      const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
-      add(name, image, async () => {
-        const [file] = await api.chatFiles(project, [path]);
-        if (file.status !== 'ok') throw new Error(t('This file is not in the project any more.'));
-        return file.path;
-      });
-      // A picture of the project: its miniature through the app's file protocol.
-      if (image) {
-        const key = attachKey.current;
-        void api.readFile(project, path).then((content) => {
-          if (content.kind === 'image') setAttachments((list) => list.map((a) => (a.key === key ? { ...a, preview: content.url } : a)));
-        }).catch(() => { /* the card shows without a miniature */ });
-      }
-    }
-  };
   const mention = useFileMention(projectFiles, (file, start) => {
     const caret = box.current?.selectionStart ?? draft.length;
     setDraft((current) => `${current.slice(0, start)}${current.slice(caret)}`);
     addFromTree([file]);
     box.current?.focus();
   });
-  const remove = (key: number) => setAttachments((list) => {
-    const gone = list.find((a) => a.key === key);
-    if (gone?.preview?.startsWith('blob:')) URL.revokeObjectURL(gone.preview);
-    return list.filter((a) => a.key !== key);
-  });
-  const onDrop = (e: DragEvent<HTMLElement>) => {
-    setDropping(false);
-    const tree = e.dataTransfer.getData(TREE_DRAG);
-    const files = [...e.dataTransfer.files];
-    if (!tree && !files.length) return;
-    e.preventDefault();
-    if (tree) addFromTree(tree.split('\n').filter(Boolean)); else addFiles(files);
-    box.current?.focus();
-  };
-  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = [...e.clipboardData.files];
-    if (!files.length) return; // text: pasted as usual
-    e.preventDefault();
-    addFiles(files);
-  };
-  const ready = attachments.filter((a) => a.path && !a.error);
-  const waiting = attachments.some((a) => !a.path && !a.error);
   const canSend = Boolean(tool) && (draft.trim() !== '' || ready.length > 0) && !waiting && !sending && !busy && !changingModel && !restoring && !customModel;
   const send = async () => {
     if (!tool || !canSend) return;
@@ -288,8 +222,7 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
     const sent = attachments;
     if (await deliver(text, tool.id, state?.record.id, undefined, ready.map((a) => a.path))) {
       setDraft((current) => (current === text ? '' : current));
-      setAttachments((list) => list.filter((a) => !sent.includes(a)));
-      for (const a of sent) if (a.preview?.startsWith('blob:')) URL.revokeObjectURL(a.preview);
+      dropSent(sent);
     }
   };
   const link = (href: string) => {
@@ -403,19 +336,11 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
             {working || t('{tool} is working…', { tool: label(state?.record.tool ?? tool?.id ?? 'claude') })}</div>}
         </div>
       </div>
-      <form className={`chat-compose${dropping ? ' dropping' : ''}`} onSubmit={(e) => { e.preventDefault(); void send(); }}
-        onDragOver={(e) => { if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(TREE_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropping(true); } }}
-        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }} onDrop={onDrop}>
+      <form className={`chat-compose${dropping ? ' dropping' : ''}`} onSubmit={(e) => { e.preventDefault(); void send(); }} {...dropProps}>
         {away && <button type="button" className="icon-btn chat-to-end" title={t('Go to the latest')} aria-label={t('Go to the latest')}
           onClick={() => { stick.current = true; setAway(false); toEnd(true); }}><IconArrowDown size={16} /></button>}
         <div className="chat-compose-box">
-          {attachments.length > 0 && <ul className="chat-attachments" aria-label={t('Attachments')}>
-            {attachments.map((a) => <li key={a.key} className={a.error ? 'failed' : !a.path ? 'saving' : ''}>
-              {a.preview ? <img src={a.preview} alt="" /> : <span className="chat-attachment-icon"><IconFile size={16} /></span>}
-              <span className="chat-attachment-name" title={a.error || a.path || a.name}>{attachments.some((b) => b !== a && b.name === a.name) && a.path ? a.path : a.name}{a.error && <span className="error small"> · {t(a.error)}</span>}</span>
-              <button type="button" className="icon-btn" title={t('Remove')} aria-label={t('Remove {file}', { file: a.name })} onClick={() => remove(a.key)}><IconX size={13} /></button>
-            </li>)}
-          </ul>}
+          <AttachmentChips list={attachments} onRemove={remove} />
           {mention.list()}
           <div className="chat-compose-row">
             <button type="button" className="icon-btn" title={t('Attach files')} aria-label={t('Attach files')} disabled={!tool} onClick={() => picker.current?.click()}><IconPaperclip size={17} /></button>
@@ -436,7 +361,7 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
 
 // The files a message names or carries: a preview for a picture, a card with Open in the project for the others,
 // and why a file cannot be opened (moved or removed, another project, outside the projects).
-function ChatFiles({ project, conversation, text, refs, onOpen, compact }: { project: string; conversation?: string; text?: string; refs?: string[]; onOpen: (path: string) => void; compact?: boolean }) {
+export function ChatFiles({ project, conversation, text, refs, onOpen, compact }: { project: string; conversation?: string; text?: string; refs?: string[]; onOpen: (path: string) => void; compact?: boolean }) {
   const [files, setFiles] = useState<ChatFile[]>([]);
   const key = refs ? refs.join('\n') : text ?? '';
   useEffect(() => {
@@ -569,7 +494,7 @@ function dressPictures(root: HTMLElement, onSave: ((path: string) => Promise<Sav
 // An answer as formatted Markdown. While it is still arriving it is formatted at most every RENDER_EVERY_MS.
 // answer: the person's message right after this answer (it answers its choices or approval); onReply: sends a pick.
 // onSave: saves one of its pictures to Deliveries.
-function ChatMarkdown({ text, project, live, onLink, answer, onReply, onSave }: { text: string; project: string; live: boolean; onLink: (href: string) => void; answer?: string; onReply?: (reply: string) => void; onSave?: (path: string) => Promise<SaveResult> }) {
+export function ChatMarkdown({ text, project, live, onLink, answer, onReply, onSave }: { text: string; project: string; live: boolean; onLink: (href: string) => void; answer?: string; onReply?: (reply: string) => void; onSave?: (path: string) => Promise<SaveResult> }) {
   const [html, setHtml] = useState('');
   const latest = useRef(text);
   latest.current = text;

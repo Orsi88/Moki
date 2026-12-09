@@ -41,8 +41,8 @@ import { approveProposal, currentText, declineProposal, dismissLearning, itemHis
 import { evolutionItem } from '../scripts/lib/evolution-check.ts';
 import { lineDiff } from '../scripts/lib/text-diff.ts';
 import { readableInputs } from '../scripts/lib/docx.ts';
-import { MAX_PACK_BYTES, checkOperation, cleanOperation, formatMessage, freeOperationId, libraryAgentsOf, listOperations, packOperation, removeOperation, seedExample, suggestOutput, unpackOperation, writeOperation, type OperationAgent, type PackedAgent } from '../scripts/lib/operations.ts';
-import { advance, answered, approve, canRedo, cancel, createOperationRun, decide, isOperationRun, markStarted, missingOutputs, readRun, reject, resume, retry, runEvents, startFailed, setPaused, stepExited, stepPrompt, type RunRequest } from '../scripts/lib/operation-runs.ts';
+import { MAX_PACK_BYTES, checkOperation, stepRole, cleanOperation, formatMessage, freeOperationId, libraryAgentsOf, listOperations, packOperation, removeOperation, seedExample, suggestOutput, unpackOperation, writeOperation, type OperationAgent, type PackedAgent } from '../scripts/lib/operations.ts';
+import { accept, advance, answered, approve, canRedo, cancel, createOperationRun, runChat, decide, deliveredFiles, finish, isOperationRun, markStarted, missingOutputs, readRun, reject, resume, retry, runEvents, startFailed, setPaused, stepExited, stepPrompt, type RunRequest } from '../scripts/lib/operation-runs.ts';
 import { markdownToHtml } from '../scripts/lib/markdown.mjs';
 import { allFavorites, isFavoriteKind, setFavoriteOf } from '../scripts/lib/favorites.ts';
 import { FILES_RULES, ID as ACTIVITY_ID, TARGET_KINDS, isEffort, activityId, activityMarkdown, activitySkills, favorites, getActivity, isPickable, listActivities, parseActivity, removeLibraryActivity, saveLibraryActivity, setFavorite, type ActivityDef, type ActivityTarget, type FilesRule, type TargetKind } from '../scripts/lib/activities.ts';
@@ -111,6 +111,7 @@ export interface Deps {
   runCommand?: RunCommand; // versions and the Moki extension of the AI tools (desktop/editor-extension.ts); tests fake it
   which?: (command: string) => string | null; // where a tool's command is (tests fake it)
   killTerminal?: (id: string) => void; // stops what runs in a terminal tab of the app (cancelling an operation)
+  terminalActivity?: (id: string) => number; // when a running terminal last printed (an operation step shows its last activity)
   terminalAlive?: (id: string) => boolean; // whether a terminal tab exists in this session (a step's terminal is gone after a restart)
   writeTerminal?: (id: string, data: string) => void; // types into a terminal tab (an answer to the agent waiting there)
   pasteRequest?: (project: string, id: string, prompt: string) => boolean; // plain input in a running AI terminal of this project, without submitting
@@ -289,6 +290,36 @@ export function createService(root: string, deps: Deps) {
   let pendingImport: { operation: ReturnType<typeof cleanOperation>; agents: PackedAgent[] } | null = null; // an operation file read, waiting for the person's choice
   let diagramJobs = 0; // bound renderer work without making the UI or main process wait on a large queue
   const liveTerminal = (id?: string) => Boolean(id && deps.terminalAlive?.(id));
+  // An operation step started in another workspace moves its own operation: that workspace is set only while fn runs
+  // (synchronously), then the open one comes back. A workspace that is gone does nothing.
+  const inWorkspace = <T,>(workspace: string | undefined, fn: () => T, none: T = [] as unknown as T): T => {
+    const open = workspaceDir(root);
+    const away = Boolean(workspace) && resolve(String(workspace)) !== resolve(open);
+    if (away && !existsSync(String(workspace))) return none;
+    if (away) setWorkspaceDir(root, String(workspace));
+    try { return fn(); } finally { if (away) setWorkspaceDir(root, open); }
+  };
+  // The language the steps talk to the user in: the app's, as it last said (the main process drives steps without it).
+  let driveLanguage = 'English';
+  const STEP_CLOSE_MS = 5000; // a step's terminal closes this long after its summary: the agent's last words reach its tab
+  // When a running step last showed life: its terminal printed, or it wrote a file (its outputs, its question).
+  const stepActivity = (dir: string, slot: string, terminal?: string): number => {
+    let at = terminal ? deps.terminalActivity?.(terminal) ?? 0 : 0;
+    const look = (path: string) => { try { at = Math.max(at, statSync(path).mtimeMs); } catch { /* not there */ } };
+    look(join(dir, 'waiting', `${slot}.md`));
+    const out = join(dir, 'outputs', slot);
+    if (existsSync(out)) for (const e of readdirSync(out, { recursive: true, withFileTypes: true })) if (e.isFile()) look(join(e.parentPath, e.name));
+    return at;
+  };
+  // Files attached to a message to an operation's agent: paths in the project, that are there (at most 20).
+  const attachedFiles = (project: string, raw: unknown): string[] => (Array.isArray(raw) ? raw : []).slice(0, 20).map((f) => {
+    const path = String(f).replace(/\\/g, '/');
+    if (!path || path.startsWith('/') || /^[a-z]:/i.test(path) || path.split('/').includes('..') || !existsSync(join(projectDir(project), path))) throw new ServiceError('Attach files of this project.');
+    return path;
+  });
+  // The text the agent gets: the message and the paths of its attachments (from the framework root, as in its request).
+  const withAttached = (project: string, text: string, files: string[]): string =>
+    (files.length ? `${text}${text ? ' ' : ''}(attached files: ${files.map((f) => `${workspaceLabel(root)}/projects/${project}/${f}`).join(', ')})` : text);
   const failing = <T>(fn: () => T): T => { try { return fn(); } catch (e) { throw new ServiceError(e instanceof Error ? e.message : String(e)); } };
   const failingAsync = async <T>(fn: () => Promise<T>): Promise<T> => { try { return await fn(); } catch (e) { throw new ServiceError(e instanceof Error ? e.message : String(e)); } };
 
@@ -2283,7 +2314,7 @@ export function createService(root: string, deps: Deps) {
         const step = op.steps.find((x) => x.id === sid);
         const agent = agents.find((a) => a.key === step?.agent);
         const link = op.links.find((l) => l.to === sid);
-        return { id: sid, agent: agent?.name ?? '', description: agent?.description ?? '', ai: agent?.ai ?? '', mcps: agent?.mcps ?? [], gate: link?.gate ?? '', outputs: agent?.outputs ?? [] };
+        return { id: sid, agent: agent?.name ?? '', role: step ? stepRole(op, step) : '', description: agent?.description ?? '', ai: agent?.ai ?? '', mcps: agent?.mcps ?? [], gate: link?.gate ?? '', outputs: agent?.outputs ?? [] };
       });
       return { operation: { ...op, check }, steps, mcpsByTool: mcpsByTool(project), inbox: inboxFiles(projectDir(project)).map((f) => f.name) };
     },
@@ -2312,19 +2343,56 @@ export function createService(root: string, deps: Deps) {
     operationRun: (project: string, runId: unknown) => {
       const dir = runDir(project, runId);
       const run = readRun(dir);
-      return { ...run, canRedo: canRedo(run), events: runEvents(dir),
+      return { ...run, canRedo: canRedo(run), events: runEvents(dir), chat: runChat(dir), files: deliveredFiles(dir, run),
         visits: run.visits.map((v) => ({
           ...v, handoff: existsSync(join(dir, 'handoff', `${v.slot}.md`)), missing: v.status === 'running' ? missingOutputs(dir, run, v) : [],
           live: v.status === 'running' && liveTerminal(v.terminal), // its terminal is open in this session: it can be shown and answered there
+          ...(v.status === 'running' ? { activityAt: stepActivity(dir, v.slot, v.terminal) } : {}),
         })) };
     },
-    // Looks at every open operation of the project; returns the steps to start now.
+    // Moves every open operation of the project on, with no window needed: a step whose files are there is done (its
+    // terminal closes a few seconds later), and the next step starts in a terminal of its own, out of sight (a click on
+    // its card shows it). The app calls it when files change; the main process every few seconds for each project
+    // with a step running, in whatever workspace it started (workspace). Returns the steps it started.
+    driveOperations: (project: string, language?: unknown, workspace?: string) => inWorkspace(workspace, () => {
+      projectDir(project);
+      if (LANGUAGES.includes(String(language))) driveLanguage = String(language);
+      const started: { run: string; step: string }[] = [];
+      for (const r of listRuns(project, root).filter((x) => isOperationRun(x) && !['completed', 'cancelled'].includes(x.status))) {
+        const dir = runDir(project, r.id);
+        const step = failing(() => advance(dir, project));
+        for (const v of readRun(dir).visits) {
+          if (v.status === 'done' && v.terminal && liveTerminal(v.terminal) && Date.now() - Date.parse(v.finishedAt ?? '') > STEP_CLOSE_MS) deps.killTerminal?.(v.terminal);
+        }
+        if (!step || !deps.startTerminal) continue;
+        const result = service.startOperationStep(project, r.id, step, driveLanguage);
+        if (!result.terminal) continue;
+        const error = deps.startTerminal(result.terminal.id, project);
+        if (error) { stepExited(dir, project, result.terminal.id); continue; }
+        started.push({ run: r.id, step });
+      }
+      return started;
+    }),
+    // Kept for the IDE companion: the steps to start now (it starts them in its own terminals).
     advanceOperations: (project: string) => {
       projectDir(project);
       return listRuns(project, root).filter((r) => isOperationRun(r) && !['completed', 'cancelled'].includes(r.status)).flatMap((r) => {
         const step = failing(() => advance(runDir(project, r.id), project));
         return step ? [{ run: r.id, step }] : [];
       });
+    },
+    // The failed step (or one whose terminal is gone) taken as done with what it delivered, ending as `outcome`.
+    acceptOperationStep: (project: string, runId: unknown, outcome?: unknown) => {
+      const { run, terminal } = failing(() => accept(runDir(project, runId), project, String(outcome ?? '')));
+      if (terminal) deps.killTerminal?.(terminal);
+      return run;
+    },
+    // The user ends the operation, naming its final deliverable (runs/<id>/outputs/<slot>/<file>, or '').
+    finishOperation: (project: string, runId: unknown, final?: unknown) => {
+      const finalPath = String(final ?? '');
+      const { run, terminal } = failing(() => finish(runDir(project, runId), project, finalPath ? `workspace/projects/${project}/${finalPath}` : ''));
+      if (terminal) deps.killTerminal?.(terminal);
+      return run;
     },
     // slot: the visit to start ("s2", or "s2-2" when a loop brought the step back).
     startOperationStep: (project: string, runId: unknown, slot: unknown, language: unknown) => {
@@ -2350,7 +2418,11 @@ export function createService(root: string, deps: Deps) {
     chooseOperationPath: (project: string, runId: unknown, to: unknown) => failing(() => decide(runDir(project, runId), String(to ?? ''))),
     pauseOperation: (project: string, runId: unknown, paused: unknown) => failing(() => setPaused(runDir(project, runId), paused === true)),
     // The user's "no" to the step waiting for approval: the step before runs again with the reasons (redo), or the operation ends.
-    rejectOperationStep: (project: string, runId: unknown, notes: unknown, redo: unknown) => failing(() => reject(runDir(project, runId), cleanPrompt(String(notes ?? '')), redo === true)),
+    rejectOperationStep: (project: string, runId: unknown, notes: unknown, redo: unknown, files?: unknown) => {
+      const reasons = cleanPrompt(String(notes ?? ''));
+      const list = attachedFiles(project, files);
+      return failing(() => reject(runDir(project, runId), reasons, redo === true, 'user', list, withAttached(project, reasons, list)));
+    },
     // ai: another AI tool for the step (one installed on this computer), e.g. when its own is not.
     retryOperationStep: (project: string, runId: unknown, ai?: unknown) => {
       const tool = typeof ai === 'string' ? ai : '';
@@ -2361,18 +2433,20 @@ export function createService(root: string, deps: Deps) {
       return failing(() => retry(runDir(project, runId), tool));
     },
     // The user's answer to the step waiting for one: typed into its terminal when it is open, else the step reopens in a new one with it.
-    answerOperationStep: (project: string, runId: unknown, text: unknown) => {
+    // files: attachments of the answer (paths in the project); the agent gets their paths with it.
+    answerOperationStep: (project: string, runId: unknown, text: unknown, files?: unknown) => {
       const dir = runDir(project, runId);
       const v = readRun(dir).visits.at(-1);
       if (!v || v.status !== 'running') throw new ServiceError('No step is waiting for an answer.');
       const answer = cleanPrompt(String(text ?? '')).slice(0, 4000); // one line, no control characters: safe to type into a terminal
+      const list = attachedFiles(project, files);
       if (liveTerminal(v.terminal) && deps.writeTerminal) {
-        if (!answer) throw new ServiceError('Write your answer.');
-        deps.writeTerminal(v.terminal as string, `${answer}\r`);
-        failing(() => answered(dir));
+        if (!answer && !list.length) throw new ServiceError('Write your answer.');
+        deps.writeTerminal(v.terminal as string, `${withAttached(project, answer, list)}\r`);
+        failing(() => answered(dir, answer, list));
         return { sent: 'terminal' as const };
       }
-      failing(() => resume(dir, answer));
+      failing(() => resume(dir, answer, list, withAttached(project, answer, list)));
       return { sent: 'reopened' as const };
     },
     // The running step in a new terminal (its own is gone, or the user wants it started again), with what it was waiting on.
@@ -2385,18 +2459,12 @@ export function createService(root: string, deps: Deps) {
     // A terminal tab of the project closed: the step it ran is done, or failed. True when it belonged to an open operation.
     // workspace: where the terminal was started. A step that ends while another workspace is open still moves its
     // own operation: the workspace is set only for this synchronous update, then the open one comes back.
-    operationStepExited: (project: string, terminal: unknown, workspace?: string) => {
-      const open = workspaceDir(root);
-      const away = Boolean(workspace) && resolve(String(workspace)) !== resolve(open);
-      if (away && !existsSync(String(workspace))) return false;
-      if (away) setWorkspaceDir(root, String(workspace));
-      try {
-        projectDir(project);
-        const id = String(terminal ?? '');
-        return Boolean(id) && listRuns(project, root).filter((r) => isOperationRun(r) && !['completed', 'cancelled'].includes(r.status))
-          .some((r) => failing(() => stepExited(runDir(project, r.id), project, id)));
-      } finally { if (away) setWorkspaceDir(root, open); }
-    },
+    operationStepExited: (project: string, terminal: unknown, workspace?: string) => inWorkspace(workspace, () => {
+      projectDir(project);
+      const id = String(terminal ?? '');
+      return Boolean(id) && listRuns(project, root).filter((r) => isOperationRun(r) && !['completed', 'cancelled'].includes(r.status))
+        .some((r) => failing(() => stepExited(runDir(project, r.id), project, id)));
+    }, false),
     cancelOperation: (project: string, runId: unknown) => {
       const { run, terminal } = failing(() => cancel(runDir(project, runId)));
       if (terminal) deps.killTerminal?.(terminal);

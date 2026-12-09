@@ -167,7 +167,7 @@ export const emptyContract = (): AgentContract => ({ inputs: [], outputs: [], ou
 
 // Multi-agent operations (scripts/lib/operations.ts): agents in one line, linked by arrows.
 export type Gate = 'auto' | 'approval';
-export interface OperationStep { id: string; agent: string; x: number; y: number }
+export interface OperationStep { id: string; agent: string; x: number; y: number; role?: string } // role: what it does here ("" = the lane under it)
 // when: the result of the step before that leads here ('' = always, or otherwise when other arrows hold results).
 export interface OperationLink { from: string; to: string; gate: Gate | string; map: Record<string, string>; when?: string }
 export interface CheckMessage { text: string; params: Record<string, string> } // English with {placeholders}, translated with t()
@@ -181,19 +181,23 @@ export interface Operation extends OperationDraft { id: string; check: Operation
 export interface OperationAgent extends AgentContract { key: string; name: string; source: 'library' | 'global'; description: string; access: string }
 
 // An operation in a project: started from its plan, then run step by step (scripts/lib/operation-runs.ts).
-export interface OperationPlanStep { id: string; agent: string; description: string; ai: string; mcps: AgentMcp[]; gate: string; outputs: string[] }
+export interface OperationPlanStep { id: string; agent: string; role: string; description: string; ai: string; mcps: AgentMcp[]; gate: string; outputs: string[] }
 export interface OperationPlan { operation: Operation; steps: OperationPlanStep[]; mcpsByTool: Record<string, string[] | null>; inbox: string[] }
 export interface OperationAnswer { step: string; input: string; text: string; files: string[] }
 // A run: its steps (agents), and each time one ran (a visit: "s2", then "s2-2" when a loop brought it back).
 // x, y and the run's lanes: the board as it was when the run started (older runs have none).
-export interface OperationRunStep { id: string; agent: string; name: string; inputs: string[]; outputs: string[]; outcomes: string[]; executes: string[]; lane: string; ai: string; x?: number; y?: number }
+export interface OperationRunStep { id: string; agent: string; name: string; inputs: string[]; outputs: string[]; outcomes: string[]; executes: string[]; lane: string; ai: string; x?: number; y?: number; role?: string }
 export type VisitStatus = 'awaiting-approval' | 'ready' | 'running' | 'done' | 'failed' | 'cancelled';
 export interface OperationVisit {
   slot: string; step: string; round: number; from: string; gate: string; map: Record<string, string>; status: VisitStatus;
   outcome?: string; question?: string; terminal?: string; startedAt?: string; finishedAt?: string; handoff?: boolean; missing?: string[];
   error?: string; attempts?: number; notes?: string;
   live?: boolean; // running, with its terminal open in this session
+  activityAt?: number; // running: when it last showed life (its terminal printed, or it wrote a file), in ms
 }
+export type OperationChatKind = 'started' | 'question' | 'answer' | 'done' | 'waiting' | 'approved' | 'rejected' | 'decision' | 'decided'
+  | 'failed' | 'retried' | 'reopened' | 'accepted' | 'paused' | 'resumed' | 'ended' | 'cancelled' | 'log';
+export interface OperationChatMessage { at: string; kind: OperationChatKind; slot?: string; text?: string; files?: string[] }
 export interface OperationDecision { kind: 'path' | 'limit'; from: string; outcome?: string; options: { to: string; when: string }[] }
 export interface OperationRun {
   id: string; project: string; operation: { id: string; name: string }; status: string; currentStep: string;
@@ -202,6 +206,8 @@ export interface OperationRun {
   links: OperationLink[]; lanes?: OperationLane[];
   approvals: { step: string; decision: string; at: string; notes?: string }[];
   canRedo?: boolean; events?: string[]; // whether rejecting can send the work back; the last lines of its log
+  chat?: OperationChatMessage[]; // its conversation: what happened, what the agent asked, what you answered or decided
+  files?: { slot: string; path: string }[]; // every file it delivered (runs/<id>/outputs/<slot>/<file>), to pick the final one
 }
 
 export interface AgentInfo extends AgentContract {
@@ -644,15 +650,18 @@ export const api = {
   operationRuns: (project: string) => call<OperationRun[]>('operationRuns', project),
   operationRun: (project: string, run: string) => call<OperationRun>('operationRun', project, run),
   operationOutputs: (project: string, run: string, slot: string) => call<{ path: string; name: string; size: number }[]>('operationOutputs', project, run, slot),
-  advanceOperations: (project: string) => call<{ run: string; step: string }[]>('advanceOperations', project),
+  // Moves the project's operations on: steps start out of sight, done steps close their terminal.
+  driveOperations: (project: string, language: string) => call<{ run: string; step: string }[]>('driveOperations', project, language),
+  acceptOperationStep: (project: string, run: string, outcome = '') => call<OperationRun>('acceptOperationStep', project, run, outcome),
+  finishOperation: (project: string, run: string, final = '') => call<OperationRun>('finishOperation', project, run, final),
   startOperationStep: (project: string, run: string, step: string, language: string) => call<LaunchResult>('startOperationStep', project, run, step, language),
   approveOperationStep: (project: string, run: string) => call<string>('approveOperationStep', project, run),
   chooseOperationPath: (project: string, run: string, to: string) => call<OperationRun>('chooseOperationPath', project, run, to),
   pauseOperation: (project: string, run: string, paused: boolean) => call<OperationRun>('pauseOperation', project, run, paused),
   cancelOperation: (project: string, run: string) => call<OperationRun>('cancelOperation', project, run),
-  rejectOperationStep: (project: string, run: string, notes: string, redo: boolean) => call<OperationRun>('rejectOperationStep', project, run, notes, redo),
+  rejectOperationStep: (project: string, run: string, notes: string, redo: boolean, files: string[] = []) => call<OperationRun>('rejectOperationStep', project, run, notes, redo, files),
   retryOperationStep: (project: string, run: string, ai = '') => call<string>('retryOperationStep', project, run, ai),
-  answerOperationStep: (project: string, run: string, text: string) => call<{ sent: 'terminal' | 'reopened' }>('answerOperationStep', project, run, text),
+  answerOperationStep: (project: string, run: string, text: string, files: string[] = []) => call<{ sent: 'terminal' | 'reopened' }>('answerOperationStep', project, run, text, files),
   reopenOperationStep: (project: string, run: string) => call<string>('reopenOperationStep', project, run),
   projectAgents: (project: string) => call<string[]>('projectAgents', project),
   setProjectAgents: (project: string, names: string[]) => call<string[]>('setProjectAgents', project, names),

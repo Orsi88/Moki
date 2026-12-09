@@ -134,12 +134,13 @@ export function createTerminals(send: (channel: 'qa:term-data' | 'qa:term-exit',
   const projectOf = new Map<string, string>(); // project whose tab runs the terminal, for the status bar
   const titleOf = new Map<string, string>();
   const toolOf = new Map<string, ToolKey>();
+  const activeAt = new Map<string, number>(); // when each running terminal last printed something (an operation step shows its last activity)
   const output = new Map<string, { tail: ReturnType<typeof createTail>; batch: ReturnType<typeof createBatcher>; flow: ReturnType<typeof createFlowControl> }>(); // the end of each running terminal's output, the output not yet sent, and its backpressure
   let next = 0;
   // Ids differ between sessions: a run started before Moki was restarted never takes a new terminal for its own.
   const session = Date.now().toString(36);
 
-  const forget = (id: string): void => { projectOf.delete(id); titleOf.delete(id); toolOf.delete(id); output.get(id)?.batch.cancel(); output.get(id)?.flow.dispose(); output.delete(id); };
+  const forget = (id: string): void => { activeAt.delete(id); projectOf.delete(id); titleOf.delete(id); toolOf.delete(id); output.get(id)?.batch.cancel(); output.get(id)?.flow.dispose(); output.delete(id); };
   const kill = (id: string): void => {
     prepared.delete(id);
     forget(id);
@@ -175,7 +176,8 @@ export function createTerminals(send: (channel: 'qa:term-data' | 'qa:term-exit',
         const flow = createFlowControl({ high: FLOW_HIGH, low: FLOW_LOW, pause: () => proc.pause(), resume: () => proc.resume() });
         const stream = { tail: createTail(KEEP), batch: createBatcher((data) => { send('qa:term-data', id, data); flow.sent(data.length); }, BATCH_MS), flow };
         output.set(id, stream);
-        proc.onData((data) => { stream.tail.push(data); stream.batch.add(data); });
+        activeAt.set(id, Date.now());
+        proc.onData((data) => { activeAt.set(id, Date.now()); stream.tail.push(data); stream.batch.add(data); });
         proc.onExit(({ exitCode }) => {
           stream.batch.flush(); // the last output reaches the window before the end
           if (running.get(id) === proc) { running.delete(id); forget(id); }
@@ -200,6 +202,7 @@ export function createTerminals(send: (channel: 'qa:term-data' | 'qa:term-exit',
       proc.write(` ${text} `);
       return true;
     },
+    activity: (id: string): number => activeAt.get(id) ?? 0, // when it last printed (0: not running)
     alive: (id: string): boolean => prepared.has(id) || running.has(id), // its tab exists in this session (started or about to)
     resize: (id: string, cols: number, rows: number): void => { try { running.get(id)?.resize(cols, rows); } catch { /* exited */ } },
     kill,

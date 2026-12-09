@@ -110,7 +110,7 @@ export function OperationLaunch({ project, operation, tools, onClose, onStarted 
             const own = installed.some((x) => x.id === s.ai);
             return (
               <li key={s.id}>
-                <span className="ops-run-agent">{s.agent}</span>
+                <span className="ops-run-agent">{s.role || s.agent}</span>{s.role && <span className="muted small">{s.agent}</span>}
                 {s.gate === 'approval' && <span className="pill pill-awaiting-approval">{t('After your approval')}</span>}
                 {s.mcps.some((m) => m.mode === 'execute') && <span className="pill pill-warn">{t('Executes via MCP')}</span>}
                 <span className="ops-run-ai">
@@ -138,7 +138,7 @@ export function OperationLaunch({ project, operation, tools, onClose, onStarted 
           <p className="muted small">{t('Write it, or attach files (they go to the project inbox). What you leave empty, the agent asks you when it starts.')}</p>
           {plan.steps.filter((s) => byStep(s.id).length).map((s) => (
             <div key={s.id} className="ops-run-inputs">
-              <h3>{s.agent}</h3>
+              <h3>{s.role ? <>{s.role} <span className="muted small">({s.agent})</span></> : s.agent}</h3>
               {byStep(s.id).map((i) => {
                 const a = answer(i.step, i.input);
                 return (

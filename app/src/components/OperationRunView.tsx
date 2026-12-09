@@ -1,61 +1,61 @@
-// An operation run, in the main area of the project. By default, the board of the
-// operation with each step's state (OperationRunBoard) and, beside it, the selected
-// step: each time it ran (a loop shows it again), the arrow it came by, its AI, how
-// long it took, its result, summary and files, the question it waits on, why it
-// failed. The question an agent waits on is answered here: typed into its terminal
-// when it is open, or the step reopens in a new terminal with the answer (its own is
-// gone: closed, or Moki restarted). A list of the visits is the other view (and the only one for runs started
-// before the board was kept). Approve the step waiting for you or reject it (the
-// step before runs again with your reasons, or the operation ends), try a failed
-// step again, pick the way on when no arrow fits a result or a loop reached its
-// limit, start a step that did not open, pause (the running step ends, nothing new
-// starts), resume or cancel (its terminal closes). A step's summary and files show here
-// (RunVisitFiles), so following a run never needs another window. The side panel keeps the
-// status while this is closed.
+// An operation run, in the main area of the project. The board of the operation with each step's state
+// (OperationRunBoard) and, beside it, the operation's conversation (OperationChat): what happened, what the agents asked,
+// what you answered, and at its bottom what the run needs from you now: approve or send back, answer the agent (or send
+// it a message while it runs), recover a step that stopped, choose the way on. The other tab beside the board is the
+// selected step: each time it ran (a loop shows it again),
+// the arrow it came by, its AI, how long it took, its result, summary and files. A list of the visits is the other view
+// (and the only one for runs started before the board was kept). Steps run out of sight: their terminal opens only on
+// request (the icon on the step) and closes by itself when the step ends. Pause (the running step ends, nothing new
+// starts), resume, end the operation choosing its final deliverable, or cancel it. The side panel keeps the status
+// while this is closed.
 
 import { useEffect, useState } from 'react';
 import { api, statusLabel, type OperationRun, type OperationVisit, type ToolInfo } from '../api';
 import { conversationLanguage, t } from '../i18n';
 import { confirmDialog } from '../dialogs';
 import { recall, remember } from '../prefs';
-import { IconPause, IconPlay, IconStop, IconTerminal, IconX } from './Icons';
-import { hasBoard, OperationRunBoard, visitText } from './OperationRunBoard';
+import { IconFlag, IconPause, IconPlay, IconStop, IconTerminal, IconX } from './Icons';
+import { hasBoard, OperationRunBoard, stepTitle, took, visitText } from './OperationRunBoard';
 import { RunVisitFiles } from './RunVisitFiles';
 import { OperationArena, OperationSummary } from './OperationArena';
+import { OperationChat, type ChatNow } from './OperationChat';
+import { ChatFiles } from './ChatView';
 
 interface Props {
   project: string;
   run: string;
   tick: number;
   tools: ToolInfo[];
-  hasTerminal: (id: string) => boolean;
   onTerminal: (terminal: { id: string; title: string }) => void;
   onOpenFile: (path: string) => void;
+  onLink: (href: string) => void; // a link in an agent's question, relative to the run's waiting/ folder
   onClose: () => void;
   onChanged: () => void; // something changed here: the side panel and the next steps follow
 }
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
-// How long a visit took (or has been running).
-const took = (from?: string, to?: string) => {
-  if (!from) return '';
-  const s = Math.max(0, Math.round(((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 1000));
-  return s < 60 ? t('{n} s', { n: s }) : s < 3600 ? t('{n} min', { n: Math.round(s / 60) }) : t('{h} h {m} min', { h: Math.floor(s / 3600), m: Math.round((s % 3600) / 60) });
-};
 
-export function OperationRunView({ project, run, tick, tools, hasTerminal, onTerminal, onOpenFile, onClose, onChanged }: Props) {
+export function OperationRunView({ project, run, tick, tools, onTerminal, onOpenFile, onLink, onClose, onChanged }: Props) {
   const [state, setState] = useState<OperationRun | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [view, setView] = useState<'board' | 'list'>(() => (recall('qa-ops-run-view') === 'list' ? 'list' : 'board'));
   const [picked, setPicked] = useState('');
-  const [rejecting, setRejecting] = useState(false);
-  const [notes, setNotes] = useState('');
-  const [reply, setReply] = useState('');
   const [retryAi, setRetryAi] = useState(''); // another AI tool for a failed step ('' = its own)
+  const [accepting, setAccepting] = useState(''); // the result chosen when accepting what a stopped step delivered
+  const [finishing, setFinishing] = useState<string | null>(null); // ending the operation: the final deliverable chosen ('' = none)
+  const [clock, setClock] = useState(0);
+  const [tab, setTab] = useState<'chat' | 'step'>('chat');
 
-  useEffect(() => { api.operationRun(project, run).then(setState).catch((e: Error) => setError(e.message)); }, [project, run, tick]);
+  useEffect(() => { api.operationRun(project, run).then(setState).catch((e: Error) => setError(e.message)); }, [project, run, tick, clock]);
+  // While a step runs, its time and last activity move on (and a step that ended elsewhere shows up).
+  const running = state?.visits.at(-1)?.status === 'running';
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => setClock((n) => n + 1), 5000);
+    return () => window.clearInterval(timer);
+  }, [running]);
   // On the board, the selected step's panel takes the place of the project panel on the right (Workspace listens): one at a time.
   const docked = Boolean(state && hasBoard(state) && view === 'board');
   useEffect(() => {
@@ -67,16 +67,7 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
     setBusy(true); setError(''); setMessage('');
     try { await fn(); setState(await api.operationRun(project, run)); onChanged(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };
-  const startStep = (slot: string) => act(async () => {
-    const r = await api.startOperationStep(project, run, slot, conversationLanguage());
-    if (r.terminal) onTerminal(r.terminal); else if (!r.opened) setMessage(r.message ?? t('Could not open the tool.'));
-  });
-  const sendReject = (redo: boolean) => act(async () => { await api.rejectOperationStep(project, run, notes, redo); setRejecting(false); setNotes(''); });
-  const sendAnswer = () => act(async () => {
-    const r = await api.answerOperationStep(project, run, reply);
-    setReply('');
-    setMessage(r.sent === 'terminal' ? t('Sent to its terminal.') : t('The step starts again in a new terminal, with your answer.'));
-  });
+  const drive = () => act(() => api.driveOperations(project, conversationLanguage()));
   const reopen = async (v: OperationVisit) => {
     if (!v.terminal && !await confirmDialog(t('This step was started outside Moki and may still be running there. Start it again in Moki?'))) return;
     void act(() => api.reopenOperationStep(project, run));
@@ -86,106 +77,178 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
   if (!state) return <div className="ops-run">{error ? <p className="error">{error}</p> : <p className="muted">…</p>}</div>;
   const ended = ['completed', 'cancelled'].includes(state.status);
   const label = (id: string) => tools.find((x) => x.id === id)?.label.replace(/ \(.*\)$/, '') ?? id;
-  const stepName = (id: string) => state.steps.find((s) => s.id === id)?.name ?? id;
+  const stepOf = (id: string) => state.steps.find((s) => s.id === id);
+  const titleOf = (id: string) => { const s = stepOf(id); return s ? stepTitle(s) : id; };
   const folder = `runs/${state.id}`;
   const last = state.visits[state.visits.length - 1];
   const d = state.decision;
   const board = hasBoard(state) && view === 'board';
   const selected = state.steps.some((s) => s.id === picked) ? picked : last?.step ?? state.steps[0]?.id ?? '';
+  const terminalButton = (v: OperationVisit) => v.live && v.terminal ? (
+    <button title={t('Show what the agent is doing (its terminal)')} aria-label={t('Show what the agent is doing (its terminal)')} type="button" className="icon-btn"
+      onClick={() => onTerminal({ id: v.terminal as string, title: `${titleOf(v.step)} · ${label(stepOf(v.step)?.ai ?? '')}` })}><IconTerminal size={16} /></button>
+  ) : null;
 
-  // What a visit shows and lets you do: its question, its files, approval, start, try again, its summary.
-  const visitBody = (v: OperationVisit) => {
-    const step = state.steps.find((s) => s.id === v.step);
-    const isLast = v === last && !ended;
-    const prev = state.visits.find((x) => x.slot === v.from);
-    return (
-      <>
-        {v.notes && <p className="small ops-notes"><strong>{t('Sent back with your reasons:')}</strong> {v.notes}</p>}
-        {isLast && v.status === 'running' && (v.question || !v.live) && (
-          <div className={v.question ? 'ops-question' : 'ops-lost'} role="status">
-            {v.question && (
-              <p>
-                <strong>{t('{agent} asks:', { agent: step?.name ?? v.step })}</strong> {v.question}{' '}
-                <button type="button" className="link small" onClick={() => onOpenFile(`${folder}/waiting/${v.slot}.md`)}>{t('See the whole question')}</button>
-              </p>
-            )}
-            {!v.live && <p className="small warn-text">{t('Its terminal is not open in Moki (it was closed, or Moki was restarted).')}</p>}
-            {v.question ? (
-              <form className="ops-answer" onSubmit={(e) => { e.preventDefault(); void sendAnswer(); }}>
-                <textarea rows={2} value={reply} maxLength={4000} onChange={(e) => setReply(e.target.value)} aria-label={t('Your answer')}
-                  placeholder={v.live ? t('Your answer (sent to its terminal)') : t('Your answer (the step starts again with it)')}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void sendAnswer(); } }} />
-                <div className="row-actions">
-                  <button type="submit" className="btn btn-sm" disabled={busy || !reply.trim()}>{v.live ? t('Send answer') : t('Answer and resume')}</button>
-                  {v.live && v.terminal && hasTerminal(v.terminal) && <button title={t('Show its terminal')} aria-label={t('Show its terminal')} type="button" className="icon-btn" onClick={() => onTerminal({ id: v.terminal as string, title: label(step?.ai ?? '') })}><IconTerminal size={16} /></button>}
-                  {!v.live && <button type="button" className="link small" disabled={busy} onClick={() => reopen(v)}>{t('Reopen without answering')}</button>}
-                </div>
-              </form>
-            ) : (
-              <div className="row-actions">
-                <button type="button" className="btn btn-sm" disabled={busy} onClick={() => reopen(v)}><IconPlay size={13} /> {t('Reopen the step')}</button>
-              </div>
-            )}
-          </div>
-        )}
-        {isLast && v.status === 'running' && (
-          <p className="small muted">
-            {v.missing?.length ? t('Still to deliver: {files}', { files: v.missing.join(', ') }) : t('Its files are there; it ends when it writes its summary.')}
-            {!v.question && v.live && v.terminal && hasTerminal(v.terminal) && <> <button title={t('Show its terminal')} aria-label={t('Show its terminal')} type="button" className="icon-btn" onClick={() => onTerminal({ id: v.terminal as string, title: label(step?.ai ?? '') })}><IconTerminal size={16} /></button></>}
-          </p>
-        )}
-        {v.status === 'failed' && (
-          <div className="ops-failed" role="alert">
-            <p className="small"><strong>{t('Failed:')}</strong> {v.error === 'Its terminal closed before it wrote its summary.' ? t('Its terminal closed before it wrote its summary.') : v.error}</p>
-            {isLast && (() => {
-              // Try again with its own AI, or another one installed here (its own may be missing: that is often why it failed).
-              const installed = tools.filter((x) => x.kind === 'terminal' && x.available);
-              const own = installed.some((x) => x.id === step?.ai);
-              const chosen = retryAi && installed.some((x) => x.id === retryAi) ? retryAi : own ? step?.ai ?? '' : installed[0]?.id ?? '';
-              return (
-              <div className="row-actions">
-                {!own && <span className="warn-text small">{t('{tool} is not installed here: choose another AI.', { tool: label(step?.ai ?? '') })}</span>}
-                <select value={chosen} onChange={(e) => setRetryAi(e.target.value)} aria-label={t('AI tool for this step')} disabled={busy || !installed.length}>
-                  {installed.map((x) => <option key={x.id} value={x.id}>{label(x.id)}</option>)}
-                </select>
-                <button type="button" className="btn btn-sm" disabled={busy || state.paused || !chosen} title={state.paused ? t('Resume the operation first.') : ''}
-                  onClick={() => { void act(async () => { await api.retryOperationStep(project, run, chosen === step?.ai ? '' : chosen); setRetryAi(''); }); }}><IconPlay size={13} /> {t('Try again')}</button>
-              </div>
-              );
-            })()}
-            <RunVisitFiles project={project} folder={folder} slot={v.slot} handoff={Boolean(v.handoff)} tick={tick} onOpenFile={onOpenFile} />
-          </div>
-        )}
-        {isLast && v.status === 'awaiting-approval' && (
-          <div className="ops-approval">
-            {prev && <p className="small"><strong>{t('Review what {agent} delivered', { agent: stepName(prev.step) })}</strong></p>}
-            {prev && <RunVisitFiles project={project} folder={folder} slot={prev.slot} handoff={Boolean(prev.handoff)} tick={tick} open onOpenFile={onOpenFile} />}
-            <div className="row-actions">
-              <button type="button" className="btn btn-sm" disabled={busy || state.paused} onClick={() => { void act(async () => { await api.approveOperationStep(project, run); }); }}>{t('Approve and start {agent}', { agent: step?.name ?? v.step })}</button>
-              {!rejecting && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setRejecting(true)}>{t('Reject…')}</button>}
-              {(step?.executes.length ?? 0) > 0 && <span className="warn-text small">{t('It executes through {mcps}.', { mcps: step?.executes.join(', ') ?? '' })}</span>}
-            </div>
-            {rejecting && (
-              <div className="ops-reject" role="group" aria-label={t('Reject')}>
-                <textarea rows={3} value={notes} maxLength={4000} onChange={(e) => setNotes(e.target.value)} autoFocus
-                  placeholder={t('What is wrong, or what should change?')} aria-label={t('Why you reject it')} />
-                <div className="row-actions">
-                  {prev && <button type="button" className="btn btn-sm" disabled={busy || !state.canRedo} title={state.canRedo ? '' : t('{agent} already ran as many times as this operation allows.', { agent: stepName(prev.step) })}
-                    onClick={() => { void sendReject(true); }}>{t('Send back to {agent}', { agent: stepName(prev.step) })}</button>}
-                  <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={async () => { if (await confirmDialog(t('End this operation? The steps already done stay in its folder.'), { danger: true })) await sendReject(false); }}>{t('End the operation')}</button>
-                  <button type="button" className="link small" onClick={() => { setRejecting(false); setNotes(''); }}>{t('Cancel')}</button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-        {isLast && v.status === 'ready' && !state.paused && !d && (
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { void startStep(v.slot); }}><IconPlay size={13} /> {t('Start this step')}</button>
-        )}
-        {v.status === 'done' && <RunVisitFiles project={project} folder={folder} slot={v.slot} handoff={Boolean(v.handoff)} tick={tick} onOpenFile={onOpenFile} />}
-      </>
-    );
+  // Ending the operation here: the final deliverable is one of the files it delivered (or none).
+  const finishBox = finishing !== null && (
+    <div className="ops-finish" role="group" aria-label={t('End the operation')}>
+      <p className="small"><strong>{t('Which file is the final deliverable?')}</strong></p>
+      {(state.files ?? []).length > 0 ? (
+        <div className="ops-finish-files">
+          {(state.files ?? []).map((f) => (
+            <label key={f.path} className="small">
+              <input type="radio" name="ops-final" checked={finishing === f.path} onChange={() => setFinishing(f.path)} />
+              {' '}<span className="chip">{titleOf(state.visits.find((v) => v.slot === f.slot)?.step ?? '')}</span> {f.path.split('/').slice(4).join('/')}
+            </label>
+          ))}
+          <label className="small"><input type="radio" name="ops-final" checked={finishing === ''} onChange={() => setFinishing('')} /> {t('None')}</label>
+        </div>
+      ) : <p className="muted small">{t('It delivered no file yet.')}</p>}
+      <div className="row-actions">
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { void act(async () => { await api.finishOperation(project, run, finishing ?? ''); setFinishing(null); }); }}>{t('End the operation')}</button>
+        <button type="button" className="link small" onClick={() => setFinishing(null)}>{t('Cancel')}</button>
+      </div>
+    </div>
+  );
+
+  // Taking a stopped step as done with what it delivered: how it ended, when the agent has results to choose from.
+  const acceptControls = (outcomes: string[]) => (
+    <>
+      {outcomes.length > 0 && (
+        <select value={accepting} onChange={(e) => setAccepting(e.target.value)} aria-label={t('How it ended')}>
+          <option value="">{t('How did it end?')}</option>
+          {outcomes.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      )}
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy || (outcomes.length > 0 && !accepting)} title={t('The step counts as done with the files it delivered, and the operation goes on.')}
+        onClick={() => { void act(async () => { await api.acceptOperationStep(project, run, accepting); setAccepting(''); await api.driveOperations(project, conversationLanguage()); }); }}>{t('Accept what it delivered')}</button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setFinishing('')}>{t('End the operation')}</button>
+    </>
+  );
+
+  // What the run needs from you now, at the bottom of the conversation: a hint, the buttons, and the message box when
+  // what you write goes somewhere (an answer, a message to the running agent, the changes you ask for).
+  const now = (): ChatNow | null => {
+    if (ended || !last) return null;
+    const step = stepOf(last.step);
+    const title = titleOf(last.step);
+    const prev = state.visits.find((x) => x.slot === last.from);
+    const answer = async (text: string, files: string[]) => {
+      setBusy(true); setError(''); setMessage('');
+      try {
+        const r = await api.answerOperationStep(project, run, text, files);
+        if (r.sent === 'reopened') { setMessage(t('The step starts again, with your answer.')); await api.driveOperations(project, conversationLanguage()); }
+        setState(await api.operationRun(project, run)); onChanged();
+        return true;
+      } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); }
+    };
+    if (d) {
+      return {
+        hint: <>{d.kind === 'path'
+          ? <><strong>{d.outcome ? t('{agent} ended with "{result}", and no arrow leads on from that result.', { agent: titleOf(state.visits.find((v) => v.slot === d.from)?.step ?? ''), result: d.outcome }) : t('{agent} did not say how it ended.', { agent: titleOf(state.visits.find((v) => v.slot === d.from)?.step ?? '') })}</strong> {t('Which way now?')}</>
+          : <><strong>{t('{agent} already ran {n} times, the limit of this operation.', { agent: titleOf(d.options[0]?.to ?? ''), n: state.maxRounds })}</strong> {t('Run it once more?')}</>}{finishBox}</>,
+        actions: <>
+          {d.options.map((o) => (
+            <button key={`${o.to}:${o.when}`} type="button" className="btn btn-sm" disabled={busy} onClick={() => { void act(() => api.chooseOperationPath(project, run, o.to)); }}>
+              {d.kind === 'path' && o.when ? t('Go on to {agent} (as "{result}")', { agent: titleOf(o.to), result: o.when }) : d.kind === 'path' ? t('Go on to {agent}', { agent: titleOf(o.to) }) : t('Run {agent} once more', { agent: titleOf(o.to) })}
+            </button>
+          ))}
+          <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setFinishing('')}>{t('End the operation here')}</button>
+        </>,
+      };
+    }
+    if (last.status === 'awaiting-approval') {
+      const told = (state.chat ?? []).some((m) => m.kind === 'done' && m.slot === prev?.slot);
+      return {
+        hint: <>
+          <strong>{prev ? t('{done} finished. Check what it delivered and approve to start {next}.', { done: titleOf(prev.step), next: title }) : t('Approve to start {next}.', { next: title })}</strong>
+          {(step?.executes.length ?? 0) > 0 && <p className="warn-text small">{t('It executes through {mcps}.', { mcps: step?.executes.join(', ') ?? '' })}</p>}
+          {prev && (told
+            ? <ChatFiles project={project} refs={(state.chat ?? []).filter((m) => m.kind === 'done' && m.slot === prev.slot).flatMap((m) => m.files ?? [])} onOpen={onOpenFile} compact />
+            : <RunVisitFiles project={project} folder={folder} slot={prev.slot} handoff={Boolean(prev.handoff)} tick={tick} open onOpenFile={onOpenFile} />)}
+        </>,
+        actions: <button type="button" className="btn btn-sm" disabled={busy || state.paused} title={state.paused ? t('Resume the operation first.') : ''}
+          onClick={() => { void act(async () => { await api.approveOperationStep(project, run); await api.driveOperations(project, conversationLanguage()); }); }}>{t('Approve and start {agent}', { agent: title })}</button>,
+        compose: prev ? {
+          placeholder: state.canRedo ? t('Or ask {agent} for changes…', { agent: titleOf(prev.step) }) : t('{agent} already ran as many times as this operation allows.', { agent: titleOf(prev.step) }),
+          disabled: busy || !state.canRedo,
+          send: async (text, files) => {
+            if (!text.trim()) { setError(t('What is wrong, or what should change?')); return false; }
+            let ok = false;
+            await act(async () => { await api.rejectOperationStep(project, run, text, true, files); ok = true; await api.driveOperations(project, conversationLanguage()); });
+            return ok;
+          },
+        } : undefined,
+      };
+    }
+    if (last.status === 'failed') {
+      // Try again with its own AI, or another one installed here (its own may be missing: that is often why it failed).
+      const installed = tools.filter((x) => x.kind === 'terminal' && x.available);
+      const own = installed.some((x) => x.id === step?.ai);
+      const chosen = retryAi && installed.some((x) => x.id === retryAi) ? retryAi : own ? step?.ai ?? '' : installed[0]?.id ?? '';
+      return {
+        hint: <>
+          <strong>{t('{agent} stopped before it finished.', { agent: title })}</strong>
+          {!own && <p className="warn-text small">{t('{tool} is not installed here: choose another AI.', { tool: label(step?.ai ?? '') })}</p>}
+          <RunVisitFiles project={project} folder={folder} slot={last.slot} handoff={Boolean(last.handoff)} tick={tick} open onOpenFile={onOpenFile} />
+          {finishBox}
+        </>,
+        actions: <>
+          <select value={chosen} onChange={(e) => setRetryAi(e.target.value)} aria-label={t('AI tool for this step')} disabled={busy || !installed.length}>
+            {installed.map((x) => <option key={x.id} value={x.id}>{label(x.id)}</option>)}
+          </select>
+          <button type="button" className="btn btn-sm" disabled={busy || state.paused || !chosen} title={state.paused ? t('Resume the operation first.') : t('It starts again and continues from what it already delivered.')}
+            onClick={() => { void act(async () => { await api.retryOperationStep(project, run, chosen === step?.ai ? '' : chosen); setRetryAi(''); await api.driveOperations(project, conversationLanguage()); }); }}><IconPlay size={13} /> {t('Resume the step')}</button>
+          {acceptControls(step?.outcomes ?? [])}
+        </>,
+      };
+    }
+    if (last.status === 'running' && last.question) {
+      return {
+        hint: <strong>{t('{agent} is waiting for your answer.', { agent: title })}</strong>,
+        actions: terminalButton(last),
+        compose: { placeholder: last.live ? t('Answer {agent}…', { agent: title }) : t('Your answer (the step starts again with it)'), disabled: busy, send: answer },
+      };
+    }
+    if (last.status === 'running' && last.live) {
+      return {
+        compose: { placeholder: t('Message to {agent}…', { agent: title }), disabled: busy, send: answer },
+        actions: terminalButton(last),
+      };
+    }
+    if (last.status === 'running') {
+      return {
+        hint: <><strong>{t('{agent} is not running in Moki: its terminal was closed, or Moki was restarted.', { agent: title })}</strong>{finishBox}</>,
+        actions: <>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { void reopen(last).then(drive); }}><IconPlay size={13} /> {t('Resume the step')}</button>
+          {acceptControls(step?.outcomes ?? [])}
+        </>,
+      };
+    }
+    if (last.status === 'ready' && !state.paused) {
+      return {
+        hint: <strong>{t('{agent} is about to start.', { agent: title })}</strong>,
+        actions: <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { void drive(); }}><IconPlay size={13} /> {t('Start now')}</button>,
+      };
+    }
+    if (state.paused) return { hint: <><strong>{t('Paused.')}</strong> {t('Resume to go on with {agent}.', { agent: title })}</> };
+    return finishBox ? { hint: finishBox } : null;
   };
+
+  // What a visit shows: the reasons it was sent back with, what is still missing, why it failed, its summary and files.
+  const visitBody = (v: OperationVisit) => (
+    <>
+      {v.notes && <p className="small ops-notes"><strong>{t('Sent back with your reasons:')}</strong> {v.notes}</p>}
+      {v.status === 'running' && (
+        <p className="small muted">
+          {v.missing?.length ? t('Still to deliver: {files}', { files: v.missing.join(', ') }) : t('Its files are there; it ends when it writes its summary.')}
+          {' '}{terminalButton(v)}
+        </p>
+      )}
+      {v.status === 'failed' && <p className="small error">{v.error === 'Its terminal closed before it wrote its summary.' ? t('Its terminal closed before it wrote its summary.') : v.error}</p>}
+      {['done', 'failed'].includes(v.status) && <RunVisitFiles project={project} folder={folder} slot={v.slot} handoff={Boolean(v.handoff)} tick={tick} onOpenFile={onOpenFile} />}
+    </>
+  );
 
   // The selected step beside the board: what it does, then each time it ran (latest first).
   const panel = () => {
@@ -193,10 +256,10 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
     if (!step) return null;
     const visits = state.visits.filter((v) => v.step === step.id).reverse();
     return (
-      <aside className="ops-run-panel" aria-label={t('Step {name}', { name: step.name })}>
+      <section className="ops-run-step" aria-label={t('Step {name}', { name: stepTitle(step) })}>
         <header>
-          <h2>{step.name}</h2>
-          <p className="muted small">{label(step.ai)}{step.lane && <> · {step.lane}</>}</p>
+          <h2>{stepTitle(step)}</h2>
+          <p className="muted small">{step.name} · {label(step.ai)}</p>
         </header>
         <dl className="ops-run-facts small">
           {step.inputs.length > 0 && <><dt>{t('Receives')}</dt><dd>{step.inputs.join(', ')}</dd></>}
@@ -217,11 +280,12 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
               </div>
               <dl className="ops-run-facts small">
                 <dt>{t('Came from')}</dt>
-                <dd>{prev ? <>{stepName(prev.step)}{prev.outcome && <> ({prev.outcome})</>} · {v.gate === 'approval' ? t('after your approval') : t('directly')}</> : t('the start of the operation')}</dd>
+                <dd>{prev ? <>{titleOf(prev.step)}{prev.outcome && <> ({prev.outcome})</>} · {v.gate === 'approval' ? t('after your approval') : t('directly')}</> : t('the start of the operation')}</dd>
                 {map.length > 0 && <><dt>{t('Inputs from it')}</dt><dd>{map.map(([input, file]) => `${input} ← ${file}`).join('; ')}</dd></>}
                 {v.startedAt && <><dt>{t('Started')}</dt><dd>{when(v.startedAt)}</dd></>}
                 {v.finishedAt && <><dt>{t('Ended')}</dt><dd>{when(v.finishedAt)}</dd></>}
                 {v.startedAt && <><dt>{t('Took')}</dt><dd>{took(v.startedAt, v.finishedAt)}</dd></>}
+                {v.status === 'running' && v.activityAt ? <><dt>{t('Last activity')}</dt><dd>{t('{time} ago', { time: took(v.activityAt) })}</dd></> : null}
                 {(v.attempts ?? 0) > 0 && <><dt>{t('Tried again')}</dt><dd>{t('{n} times', { n: v.attempts ?? 0 })}</dd></>}
               </dl>
               {visitBody(v)}
@@ -234,8 +298,28 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
             <pre>{state.events?.join('\n')}</pre>
           </details>
         )}
-      </aside>
+      </section>
     );
+  };
+  const moment = now();
+  // Beside the board: the conversation (with what the run needs from you at its bottom) or the selected step.
+  const side = (
+    <aside className={`ops-run-panel${tab === 'chat' ? ' chat' : ''}`}>
+      <div className="view-toggle" role="tablist" aria-label={t('View')}>
+        <button type="button" role="tab" className={tab === 'chat' ? 'on' : ''} aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>{t('Conversation')}</button>
+        <button type="button" role="tab" className={tab === 'step' ? 'on' : ''} aria-selected={tab === 'step'} onClick={() => setTab('step')}>{t('Step')}</button>
+      </div>
+      {tab === 'chat'
+        ? <OperationChat project={project} run={state} titleOf={titleOf} onOpenFile={onOpenFile} onLink={onLink} now={moment}
+          onReply={last?.status === 'running' && last.question ? (text) => { void moment?.compose?.send(text, []); } : undefined} />
+        : panel()}
+    </aside>
+  );
+  // A card picked: the step's details, or the conversation when that step needs you.
+  const pick = (id: string) => {
+    setPicked(id);
+    const needsYou = last?.step === id && (last.status === 'awaiting-approval' || last.status === 'failed' || Boolean(last.question) || Boolean(d));
+    setTab(needsYou ? 'chat' : 'step');
   };
 
   return (
@@ -257,8 +341,9 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
             </div>
           )}
           {!ended && (state.paused
-            ? <button type="button" className="icon-btn" disabled={busy} title={t('Resume')} aria-label={t('Resume')} onClick={() => { void act(() => api.pauseOperation(project, run, false)); }}><IconPlay size={16} /></button>
+            ? <button type="button" className="icon-btn" disabled={busy} title={t('Resume')} aria-label={t('Resume')} onClick={() => { void act(async () => { await api.pauseOperation(project, run, false); await api.driveOperations(project, conversationLanguage()); }); }}><IconPlay size={16} /></button>
             : <button type="button" className="icon-btn" disabled={busy} title={t('Pause')} aria-label={t('Pause')} onClick={() => { void act(() => api.pauseOperation(project, run, true)); }}><IconPause size={16} /></button>)}
+          {!ended && <button type="button" className="icon-btn" disabled={busy} title={t('End the operation, choosing its final deliverable')} aria-label={t('End the operation, choosing its final deliverable')} onClick={() => setFinishing('')}><IconFlag size={15} /></button>}
           {!ended && <button type="button" className="icon-btn" disabled={busy} title={t('Cancel operation')} aria-label={t('Cancel operation')} onClick={async () => { if (await confirmDialog(t('Cancel this operation? The steps already done stay in its folder.'), { danger: true })) await act(() => api.cancelOperation(project, run)); }}><IconStop size={15} /></button>}
           <button type="button" className="icon-btn" onClick={onClose} title={t('Close')} aria-label={t('Close')}><IconX size={18} /></button>
         </div>
@@ -267,28 +352,14 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
       {error && <p className="error small">{error}</p>}
       {message && <p className="warn-text small">{message}</p>}
 
-      {d && !ended && (
-        <section className="ops-decision" role="group" aria-label={t('Your decision')}>
-          {d.kind === 'path'
-            ? <p><strong>{d.outcome ? t('{agent} ended with "{result}", and no arrow leads on from that result.', { agent: stepName(state.visits.find((v) => v.slot === d.from)?.step ?? ''), result: d.outcome }) : t('{agent} did not say how it ended.', { agent: stepName(state.visits.find((v) => v.slot === d.from)?.step ?? '') })}</strong> {t('Which way now?')}</p>
-            : <p><strong>{t('{agent} already ran {n} times, the limit of this operation.', { agent: stepName(d.options[0]?.to ?? ''), n: state.maxRounds })}</strong> {t('Run it once more?')}</p>}
-          <div className="row-actions">
-            {d.options.map((o) => (
-              <button key={`${o.to}:${o.when}`} type="button" className="btn btn-sm" disabled={busy} onClick={() => { void act(() => api.chooseOperationPath(project, run, o.to)); }}>
-                {d.kind === 'path' && o.when ? t('Go on to {agent} (as "{result}")', { agent: stepName(o.to), result: o.when }) : d.kind === 'path' ? t('Go on to {agent}', { agent: stepName(o.to) }) : t('Run {agent} once more', { agent: stepName(o.to) })}
-              </button>
-            ))}
-            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { void act(() => api.chooseOperationPath(project, run, '')); }}>{t('End the operation here')}</button>
-          </div>
-        </section>
-      )}
-
       {board ? (
         <div className="ops-run-split">
-          <OperationRunBoard run={state} tools={tools} selected={selected} onSelect={(id) => { setPicked(id); setRejecting(false); }} />
-          {panel()}
+          <OperationRunBoard run={state} tools={tools} selected={selected} onSelect={pick}
+            onTerminal={(v) => { if (v.live && v.terminal) onTerminal({ id: v.terminal, title: `${titleOf(v.step)} · ${label(stepOf(v.step)?.ai ?? '')}` }); }} />
+          {side}
         </div>
       ) : (
+        <div className="ops-run-split">
         <ol className="ops-timeline">
           {state.visits.map((v, i) => {
             const step = state.steps.find((s) => s.id === v.step);
@@ -297,10 +368,9 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
                 <span className="ops-timeline-n">{i + 1}</span>
                 <div className="ops-timeline-body">
                   <div className="ops-timeline-title">
-                    <strong>{step?.name ?? v.step}</strong>
+                    <strong>{titleOf(v.step)}</strong>
                     {v.round > 1 && <span className="chip">{t('time {n}', { n: v.round })}</span>}
-                    {step?.lane && <span className="chip">{step.lane}</span>}
-                    <span className="muted small">{label(step?.ai ?? '')}</span>
+                    <span className="muted small">{step?.name} · {label(step?.ai ?? '')}</span>
                     {v.outcome && <span className="pill pill-outcome">{v.outcome}</span>}
                     <span className="ops-timeline-status">{visitText(v)}</span>
                   </div>
@@ -310,8 +380,10 @@ export function OperationRunView({ project, run, tick, tools, hasTerminal, onTer
             );
           })}
         </ol>
+        {side}
+        </div>
       )}
-      <OperationArena run={state} selected={selected} onSelect={(id) => { setPicked(id); setRejecting(false); }} />
+      <OperationArena run={state} selected={selected} onSelect={pick} />
     </div>
   );
 }

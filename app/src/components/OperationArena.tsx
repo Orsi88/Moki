@@ -8,7 +8,7 @@ import { t } from '../i18n';
 import { CATS } from '../icons/cats';
 import { avatarOf, duration, runSummary, type MedalId } from '../operation-medals';
 import { CatIcon } from './CatIcon';
-import { stateOf, type CardState } from './OperationRunBoard';
+import { stateOf, stepTitle, type CardState } from './OperationRunBoard';
 
 const MEDAL: Record<MedalId, () => string> = {
   'first-try': () => t('First try: no step failed'),
@@ -70,32 +70,34 @@ export function OperationArena({ run, selected, onSelect }: { run: OperationRun;
   const [, tick] = useState(0);
   const ended = ['completed', 'cancelled'].includes(run.status);
   useEffect(() => { if (ended) return; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, [ended]);
+  // One line per step, under the board (which already draws the flow): its cat, role and agent, what it is doing,
+  // its time and tries. A click selects it.
   return (
-    <section className="ops-arena" aria-label={t('Agents')}>
+    <ol className="ops-roster" aria-label={t('Agents')}>
       {run.steps.map((s) => {
         const state = stateOf(run, s.id);
         const visits = run.visits.filter((v) => v.step === s.id);
         const last = visits.at(-1);
         const spent = visits.reduce((ms, v) => ms + (v.startedAt ? (v.finishedAt ? Date.parse(v.finishedAt) : Date.now()) - Date.parse(v.startedAt) : 0), 0);
         const tries = visits.reduce((n, v) => n + 1 + (v.attempts ?? 0), 0);
-        const said = state === 'asking' && last?.question ? last.question.slice(0, 140) : state === 'done' && last?.outcome ? t('Done: {result}', { result: last.outcome })
+        const said = state === 'done' && last?.outcome ? t('Done: {result}', { result: last.outcome })
           : state === 'failed' && last?.error ? last.error.slice(0, 140) : SAY[state]();
         return (
-          <button key={s.id} type="button" className={`ops-player ${state}${selected === s.id ? ' on' : ''}`} data-state={state} onClick={() => onSelect(s.id)}
-            aria-pressed={selected === s.id} aria-label={t('Step {name}: {state}', { name: s.name, state: said })}>
-            <span className="ops-player-avatar"><CatIcon id={avatarOf(s.agent || s.id, CATS)} size={44} /></span>
-            <span className="ops-player-body">
-              <span className="ops-player-name">{s.name}</span>
-              <span className="ops-player-say small">{said}</span>
-              <span className="ops-player-stats small muted">
+          <li key={s.id}>
+            <button type="button" className={`ops-roster-row ${state}${selected === s.id ? ' on' : ''}`} data-state={state} onClick={() => onSelect(s.id)}
+              aria-pressed={selected === s.id} aria-label={t('Step {name}: {state}', { name: stepTitle(s), state: said })}>
+              <span className="ops-roster-avatar"><CatIcon id={avatarOf(s.agent || s.id, CATS)} size={22} /></span>
+              <span className="ops-roster-name"><strong>{stepTitle(s)}</strong> <span className="muted">{s.name}</span></span>
+              <span className="ops-roster-say">{said}</span>
+              <span className="ops-roster-stats muted">
                 {spent > 0 && <span>⏱️ {duration(spent)}</span>}
                 {tries > 1 && <span>🔁 {tries}</span>}
                 {state === 'running' && last?.missing?.length ? <span>📄 {t('{n} to deliver', { n: last.missing.length })}</span> : null}
               </span>
-            </span>
-          </button>
+            </button>
+          </li>
         );
       })}
-    </section>
+    </ol>
   );
 }

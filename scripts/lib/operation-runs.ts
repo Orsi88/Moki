@@ -1,7 +1,7 @@
 // Running a multi-agent operation in a project: one run folder (runs/<id>/),
 // one step at a time. Each time a step runs is a visit with its own slot ("s2",
-// then "s2-2" when a loop brings it back): the agent (in a terminal tab of its AI
-// tool) reads the request and the files of the visit before it, delivers in
+// then "s2-2" when a loop brings it back): the agent (in a terminal of its AI tool,
+// told its role in the operation) reads the request and the files of the visit before it, delivers in
 // outputs/<slot>/ and, when done, writes handoff/<slot>.md, with "outcome: <result>"
 // when its agent declares results. Moki sees a visit as done when its handoff and
 // its declared outputs are there; then it follows the arrow of the result (or the
@@ -11,7 +11,8 @@
 // While the agent waits for an answer in its terminal it writes waiting/<slot>.md
 // (the question): the run waits for the user. Pausing lets the running visit finish.
 // A visit whose terminal closes before its handoff fails (the run is blocked) until the
-// user tries it again. Rejecting a step waiting for approval runs the step before it
+// user tries it again, accepts what it delivered (accept: it counts as done) or ends the
+// operation (finish, naming the final deliverable among its files). Rejecting a step waiting for approval runs the step before it
 // again with the user's reasons, or ends the operation. Every change of the run is a
 // line of logs/events.log. The run keeps the board as it was (positions, lanes).
 // A running step whose terminal is gone (closed, or Moki restarted) can be reopened
@@ -20,7 +21,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nowStamp } from './repo.mjs';
-import { nextLink, startOf, type Operation, type OperationAgent, type OperationLane, type OperationLink } from './operations.ts';
+import { nextLink, startOf, stepRole, type Operation, type OperationAgent, type OperationLane, type OperationLink } from './operations.ts';
 import type { McpServer } from './mcp.ts';
 
 export type VisitStatus = 'awaiting-approval' | 'ready' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -28,6 +29,7 @@ export interface RunStep {
   id: string; agent: string; name: string; file: string; // the agent and its file (relative to the framework root, or absolute)
   inputs: string[]; outputs: string[]; outcomes: string[]; executes: string[]; // MCP servers it executes through
   lane: string; ai: string;
+  role?: string; // what the step does in this operation (its role, or the lane under its card)
   servers?: McpServer[]; // the MCP servers of its agent the project had on when the run started (only ${VARIABLE} references, no values)
   x?: number; y?: number; // its card on the board when the run started
 }
@@ -66,6 +68,27 @@ const stepOf = (run: OperationRun, id: string) => run.steps.find((s) => s.id ===
 const current = (run: OperationRun) => run.visits[run.visits.length - 1];
 // One line in logs/events.log for each change of the run.
 const logEvent = (dir: string, text: string) => { try { appendFileSync(join(dir, 'logs', 'events.log'), `${now()} ${text}\n`, 'utf8'); } catch { /* the run goes on without its log */ } };
+
+// The operation's conversation (chat.jsonl): what happened, what the agent asked and what the user answered or decided,
+// one message per line, for the run screen to show in one place. The text is the agent's or the user's own words (or a
+// file, a result, an error); the screen words the rest from the kind, in the user's language.
+export type ChatKind = 'started' | 'question' | 'answer' | 'done' | 'waiting' | 'approved' | 'rejected' | 'decision' | 'decided'
+  | 'failed' | 'retried' | 'reopened' | 'accepted' | 'paused' | 'resumed' | 'ended' | 'cancelled' | 'log';
+export interface ChatMessage { at: string; kind: ChatKind; slot?: string; text?: string; files?: string[] }
+const say = (dir: string, m: Omit<ChatMessage, 'at'>) => { try { appendFileSync(join(dir, 'chat.jsonl'), `${JSON.stringify({ at: now(), ...m })}\n`, 'utf8'); } catch { /* the run goes on without it */ } };
+// After a visit ended: what the run waits on now, said once.
+const announce = (dir: string, run: OperationRun) => {
+  const next = current(run);
+  if (run.ended) say(dir, { kind: 'ended' });
+  else if (run.decision) say(dir, { kind: 'decision', slot: run.decision.from, text: run.decision.outcome });
+  else if (next?.status === 'awaiting-approval') say(dir, { kind: 'waiting', slot: next.slot });
+};
+// The conversation of a run; a run from before it shows its log instead.
+export function runChat(dir: string, max = 300): ChatMessage[] {
+  const file = join(dir, 'chat.jsonl');
+  if (!existsSync(file)) return runEvents(dir, max).map((line) => ({ at: line.slice(0, line.indexOf(' ')), kind: 'log' as const, text: line.slice(line.indexOf(' ') + 1) }));
+  return readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-max).flatMap((l) => { try { return [JSON.parse(l) as ChatMessage]; } catch { return []; } });
+}
 
 // The run's overall status, from its last visit (the persistence protocol's vocabulary, plus "paused").
 function settle(run: OperationRun): void {
@@ -119,7 +142,7 @@ export function createOperationRun(projectDir: string, project: string, op: Oper
     return {
       id: sid, agent: agent.name, name: agent.name, file: agent.file, inputs: agent.inputs, outputs: agent.outputs, outcomes: agent.outcomes ?? [],
       executes: agent.mcps.filter((m) => m.mode === 'execute').map((m) => m.name), lane: laneOf(step.x + 105), ai, // the lane under the middle of its card
-      servers: agent.servers ?? [], x: step.x, y: step.y,
+      servers: agent.servers ?? [], x: step.x, y: step.y, role: stepRole(op, step) || undefined,
     };
   });
 
@@ -129,7 +152,7 @@ export function createOperationRun(projectDir: string, project: string, op: Oper
   for (const s of steps) {
     const answers = req.answers.filter((a) => a.step === s.id);
     if (!answers.length) continue;
-    lines.push(`## For ${s.name}`, '');
+    lines.push(`## For ${s.role ? `${s.role} (${s.name})` : s.name}`, '');
     for (const a of answers) {
       lines.push(`### ${a.input}`, '', a.text.trim() || '(no text)', '');
       for (const f of a.files) { lines.push(`- File: \`workspace/projects/${project}/${f}\``); files.push(f); }
@@ -151,6 +174,7 @@ export function createOperationRun(projectDir: string, project: string, op: Oper
   settle(run);
   writeRun(dir, run);
   logEvent(dir, `started ${op.name}`);
+  announce(dir, run);
   appendFileSync(join(projectDir, 'activity-log.md'), `| ${created.slice(0, 10)} | operation: ${op.name} | ${id} | ${run.status} |\n`);
   return run;
 }
@@ -209,12 +233,18 @@ export function advance(dir: string, project: string): string | null {
       for (const f of delivered(dir, last.slot)) run.artifacts.push(`workspace/projects/${project}/runs/${run.id}/outputs/${last.slot}/${f}`);
       run.artifacts.push(`workspace/projects/${project}/runs/${run.id}/handoff/${last.slot}.md`);
       logEvent(dir, `${last.slot} done${last.outcome ? ` (${last.outcome})` : ''}`);
+      say(dir, { kind: 'done', slot: last.slot, text: last.outcome, files: delivered(dir, last.slot).map((f) => `runs/${run.id}/outputs/${last.slot}/${f}`) });
       follow(run, last);
+      announce(dir, run);
       const next = current(run);
       if (run.ended) logEvent(dir, 'ended');
       else if (run.decision) logEvent(dir, `waiting for a decision (${run.decision.kind})`);
       else if (next !== last) logEvent(dir, `${next.slot} ${next.status === 'awaiting-approval' ? 'waiting for approval' : 'ready'}`);
-    } else if (existsSync(waiting)) last.question = readFileSync(waiting, 'utf8').trim().slice(0, 2000) || '(see the terminal)';
+    } else if (existsSync(waiting)) {
+      const question = readFileSync(waiting, 'utf8').trim().slice(0, 2000) || '(see the terminal)';
+      if (question !== last.question) say(dir, { kind: 'question', slot: last.slot, text: question });
+      last.question = question;
+    }
     else delete last.question;
   }
   settle(run);
@@ -230,6 +260,7 @@ export function markStarted(dir: string, slot: string, terminal?: string): Opera
   v.status = 'running'; v.startedAt = now(); v.terminal = terminal;
   settle(run); writeRun(dir, run);
   logEvent(dir, `${v.slot} running`);
+  say(dir, { kind: 'started', slot: v.slot });
   return run;
 }
 
@@ -243,6 +274,7 @@ export function stepExited(dir: string, project: string, terminal: string): bool
   v.error = 'Its terminal closed before it wrote its summary.';
   settle(run); writeRun(dir, run);
   logEvent(dir, `${v.slot} failed: its terminal closed before its summary`);
+  say(dir, { kind: 'failed', slot: v.slot, text: v.error });
   return true;
 }
 
@@ -257,6 +289,7 @@ export function retry(dir: string, ai = ''): string {
   delete v.error; delete v.terminal; delete v.startedAt; delete v.finishedAt;
   settle(run); writeRun(dir, run);
   logEvent(dir, `${v.slot} tried again (time ${v.attempts + 1})`);
+  say(dir, { kind: 'retried', slot: v.slot });
   return v.slot;
 }
 
@@ -269,10 +302,12 @@ export function startFailed(dir: string, slot: string, why: string): void {
   v.status = 'failed'; v.finishedAt = now(); v.error = why.slice(0, 500);
   settle(run); writeRun(dir, run);
   logEvent(dir, `${v.slot} could not start: ${v.error}`);
+  say(dir, { kind: 'failed', slot: v.slot, text: v.error });
 }
 
 // The running visit, back to ready to start in a new terminal (its old one is gone), with its question and the user's answer.
-export function resume(dir: string, answer: string): string {
+// files: what the user attached (paths in the project), for the conversation; forAgent: the answer with their paths.
+export function resume(dir: string, answer: string, files: string[] = [], forAgent = answer): string {
   const run = readRun(dir);
   const v = current(run);
   if (!v || v.status !== 'running' || run.status === 'cancelled') throw new Error('No step is running to reopen.');
@@ -281,17 +316,20 @@ export function resume(dir: string, answer: string): string {
   const said = answer.trim().slice(0, 4000);
   v.status = 'ready'; v.attempts = (v.attempts ?? 0) + 1;
   delete v.terminal; delete v.startedAt; delete v.question;
-  if (question || said) v.resume = { question, answer: said };
+  if (question || said || files.length) v.resume = { question, answer: forAgent.trim().slice(0, 6000) };
   rmSync(waiting, { force: true });
   settle(run); writeRun(dir, run);
   logEvent(dir, `${v.slot} reopened${said ? ' with your answer' : ''}`);
+  if (said || files.length) say(dir, { kind: 'answer', slot: v.slot, text: said, files: files.length ? files : undefined });
+  say(dir, { kind: 'reopened', slot: v.slot });
   return v.slot;
 }
 
 // The user answered the running visit in its terminal from Moki.
-export function answered(dir: string): void {
+export function answered(dir: string, text = '', files: string[] = []): void {
   const v = current(readRun(dir));
   if (v) logEvent(dir, `${v.slot} answered in its terminal`);
+  if (v && (text || files.length)) say(dir, { kind: 'answer', slot: v.slot, text: text.slice(0, 4000), files: files.length ? files : undefined });
 }
 
 // Whether rejecting the visit waiting for approval can send the work back to the step before it (within the limit of rounds).
@@ -302,7 +340,8 @@ export const canRedo = (run: OperationRun): boolean => {
 };
 
 // The user's "no" to the visit waiting for approval: the step before runs again with the reasons (redo), or the operation ends.
-export function reject(dir: string, notes: string, redo: boolean, by = 'user'): OperationRun {
+// files: what the user attached to the reasons (paths in the project); forAgent: the reasons with their paths.
+export function reject(dir: string, notes: string, redo: boolean, by = 'user', files: string[] = [], forAgent = notes): OperationRun {
   const run = readRun(dir);
   const v = current(run);
   if (!v || v.status !== 'awaiting-approval' || run.status === 'cancelled') throw new Error('Nothing is waiting for your approval.');
@@ -314,11 +353,14 @@ export function reject(dir: string, notes: string, redo: boolean, by = 'user'): 
     // The step before runs again from what it read the first time, with its earlier work and the reasons.
     const prev = run.visits.find((x) => x.slot === v.from) as Visit;
     const again = visit(run, prev.step, run.visits.find((x) => x.slot === prev.from), { from: '', to: prev.step, gate: '', map: prev.map, when: '' });
-    if (reasons) again.notes = reasons;
+    if (reasons || files.length) again.notes = forAgent.trim().slice(0, 6000);
     logEvent(dir, `${v.slot} rejected: ${again.slot} runs again`);
+    say(dir, { kind: 'rejected', slot: again.slot, text: reasons, files: files.length ? files : undefined });
   } else {
     run.ended = true; run.status = 'cancelled';
     logEvent(dir, `${v.slot} rejected: ended`);
+    say(dir, { kind: 'rejected', slot: v.slot, text: reasons });
+    say(dir, { kind: 'cancelled' });
   }
   settle(run); writeRun(dir, run);
   return run;
@@ -333,6 +375,7 @@ export function approve(dir: string, by = 'user'): string {
   run.approvals.push({ step: v.slot, decision: 'approved', at: now(), by });
   settle(run); writeRun(dir, run);
   logEvent(dir, `${v.slot} approved`);
+  say(dir, { kind: 'approved', slot: v.slot });
   return v.slot;
 }
 
@@ -352,6 +395,8 @@ export function decide(dir: string, to: string, by = 'user'): OperationRun {
   run.approvals.push({ step: d.from, decision: 'adjusted', at: now(), by, notes: to ? `went on to ${stepOf(run, to).name}` : 'ended the operation' });
   settle(run); writeRun(dir, run);
   logEvent(dir, to ? `decided: ${current(run).slot}` : 'decided: ended');
+  say(dir, { kind: 'decided', slot: to ? current(run).slot : undefined });
+  if (to) announce(dir, run); else say(dir, { kind: 'ended' });
   return run;
 }
 
@@ -361,6 +406,7 @@ export function setPaused(dir: string, paused: boolean): OperationRun {
   run.paused = paused;
   settle(run); writeRun(dir, run);
   logEvent(dir, paused ? 'paused' : 'resumed');
+  say(dir, { kind: paused ? 'paused' : 'resumed' });
   return run;
 }
 
@@ -373,8 +419,59 @@ export function cancel(dir: string): { run: OperationRun; terminal?: string } {
   run.status = 'cancelled';
   writeRun(dir, run);
   logEvent(dir, 'cancelled');
+  say(dir, { kind: 'cancelled' });
   return { run, terminal };
 }
+
+// The failed visit (or a running one whose terminal is gone) taken as done with what it delivered: its result, if its
+// agent declares results, is the user's choice. The run follows its arrow, as if the agent had written its summary.
+// Returns the terminal of the visit that was running, for the caller to close.
+export function accept(dir: string, project: string, outcome = '', by = 'user'): { run: OperationRun; terminal?: string } {
+  const run = readRun(dir);
+  const v = current(run);
+  if (!v || !['failed', 'running'].includes(v.status) || run.status === 'cancelled' || run.ended) throw new Error('No step can be accepted now.');
+  const outcomes = stepOf(run, v.step).outcomes;
+  if (outcomes.length && !outcomes.includes(outcome)) throw new Error(`Choose how it ended: ${outcomes.join(', ')}.`);
+  const terminal = v.status === 'running' ? v.terminal : undefined;
+  v.status = 'done'; v.finishedAt = now(); v.outcome = outcome || undefined;
+  delete v.error; delete v.question;
+  rmSync(join(dir, 'waiting', `${v.slot}.md`), { force: true });
+  for (const f of delivered(dir, v.slot)) run.artifacts.push(`workspace/projects/${project}/runs/${run.id}/outputs/${v.slot}/${f}`);
+  if (existsSync(join(dir, 'handoff', `${v.slot}.md`))) run.artifacts.push(`workspace/projects/${project}/runs/${run.id}/handoff/${v.slot}.md`);
+  run.approvals.push({ step: v.slot, decision: 'adjusted', at: now(), by, notes: `accepted what it delivered${outcome ? ` as "${outcome}"` : ''}` });
+  logEvent(dir, `${v.slot} accepted as delivered${outcome ? ` (${outcome})` : ''}`);
+  say(dir, { kind: 'accepted', slot: v.slot, text: outcome || undefined, files: delivered(dir, v.slot).map((f) => `runs/${run.id}/outputs/${v.slot}/${f}`) });
+  follow(run, v);
+  announce(dir, run);
+  if (run.ended) logEvent(dir, 'ended');
+  settle(run); writeRun(dir, run);
+  return { run, terminal };
+}
+
+// The user ends the operation here, whatever it waits on, naming its final deliverable (a file the run delivered).
+// The step under way stops (its terminal is returned for the caller to close); what was delivered stays.
+export function finish(dir: string, project: string, final = '', by = 'user'): { run: OperationRun; terminal?: string } {
+  const run = readRun(dir);
+  if (run.status === 'cancelled' || run.ended) throw new Error('This operation has ended.');
+  const prefix = `workspace/projects/${project}/runs/${run.id}/outputs/`;
+  const files = run.visits.flatMap((x) => delivered(dir, x.slot).map((f) => `${prefix}${x.slot}/${f}`));
+  if (final && !files.includes(final)) throw new Error('Choose a file this operation delivered.');
+  const v = current(run);
+  const terminal = v?.status === 'running' ? v.terminal : undefined;
+  if (v && ['running', 'ready', 'awaiting-approval'].includes(v.status)) { v.status = 'cancelled'; v.finishedAt = now(); delete v.question; }
+  for (const f of files) if (!run.artifacts.includes(f)) run.artifacts.push(f);
+  run.decision = null; run.ended = true;
+  run.results.push({ step: v?.slot ?? '', summary: final ? `Ended by the user; final deliverable: ${final.slice(prefix.length)}` : 'Ended by the user', ...(final ? { final } : {}) });
+  run.approvals.push({ step: v?.slot ?? '', decision: 'adjusted', at: now(), by, notes: 'ended the operation' });
+  settle(run); writeRun(dir, run);
+  logEvent(dir, `ended by the user${final ? ` (final: ${final.slice(prefix.length)})` : ''}`);
+  say(dir, { kind: 'ended', files: final ? [final.replace(`workspace/projects/${project}/`, '')] : undefined });
+  return { run, terminal };
+}
+
+// Every file the run delivered, by visit (paths from the project: runs/<id>/outputs/<slot>/<file>), for choosing the final one.
+export const deliveredFiles = (dir: string, run: OperationRun): { slot: string; path: string }[] =>
+  run.visits.flatMap((x) => delivered(dir, x.slot).map((f) => ({ slot: x.slot, path: `runs/${run.id}/outputs/${x.slot}/${f}` })));
 
 // The last lines of the run's log.
 export function runEvents(dir: string, max = 40): string[] {
@@ -394,16 +491,18 @@ export function stepPrompt(run: OperationRun, slot: string, workspace: string, l
   return [
     `Follow AGENTS.md. Project: ${run.project}.`,
     `Act as the ${step.name} agent: read ${step.file} and follow it.`,
+    ...(step.role ? [`Your role in this operation: ${step.role}. Do that part only.`] : []),
     `You are a step of the multi-agent operation "${run.operation.name}"${v.round > 1 ? ` (this step runs again: time ${v.round})` : ''}. Run folder: ${base}/ (its state.json is updated by Moki: do not change it).`,
     `First read the request: ${base}/inputs/request.md (what the user wants, answers and attached files).`,
-    ...(prev ? [`The step before (${stepOf(run, prev.step).name}) delivered its files in ${base}/outputs/${prev.slot}/ and a summary in ${base}/handoff/${prev.slot}.md. Read them.`] : []),
+    ...(prev ? [`The step before ("${stepOf(run, prev.step).role || stepOf(run, prev.step).name}", agent ${stepOf(run, prev.step).name}) delivered its files in ${base}/outputs/${prev.slot}/ and a summary in ${base}/handoff/${prev.slot}.md. Read them.`] : []),
     ...(earlier.length ? [`Your earlier work in this run: ${earlier.map((x) => `${base}/outputs/${x.slot}/ (summary ${base}/handoff/${x.slot}.md)`).join('; ')}. Build on it.`] : []),
     ...(v.resume ? [`This step was interrupted (its terminal closed) and starts again here.${v.resume.question ? ` You were waiting for the user: ${v.resume.question}` : ''}${v.resume.answer ? ` The user's answer: ${v.resume.answer}` : ''} Continue from what you already delivered in ${base}/outputs/${v.slot}/ instead of starting over.`] : []),
     ...(v.notes ? [`The user rejected what came after your earlier work and asked: ${v.notes}`] : []),
     ...(fromPrev.length ? [`Your inputs from it: ${fromPrev.map((x) => `"${x}" is ${v.map[x]}`).join('; ')}.`] : []),
     ...(asked.length ? [`Your inputs answered in the request: ${asked.map((x) => `"${x}"`).join(', ')}. If one is missing, ask the user here.`] : []),
     `Save everything you deliver in ${base}/outputs/${v.slot}/${step.outputs.length ? `, including: ${step.outputs.join(', ')}` : ''}.`,
-    `Before you stop to ask the user something here, write the question in ${base}/waiting/${v.slot}.md (Moki shows that you are waiting for them); delete that file when you have the answer.`,
+    `Before you stop to ask the user something here, write the question in ${base}/waiting/${v.slot}.md (Moki shows it in the operation's chat); delete that file when you have the answer.`,
+    `The person reads that question in Moki, not the terminal, so write it in Markdown for them: name the other steps by their role (${run.steps.map((s) => `"${s.role || s.name}"`).join(', ')}), never by ids such as ${v.slot}; link every file you mention with a path relative to the waiting folder ([the request](../inputs/request.md), [what a step delivered](../outputs/<step>/<file>)); for closed questions use a \`\`\`choices block - {"question":"…","options":["…","…"]}, or for several at once {"title":"…","questions":[{"question":"…","options":["…"]}],"submit":"…"} - Moki shows clickable options and types the person's picks here as their answer.`,
     `Stop at your skills' approval points and ask the user here. Talk to the user in ${language}.`,
     `When you have finished, write ${base}/handoff/${v.slot}.md: a short summary of what you did, the files you delivered and the open points.${step.outcomes.length ? ` Its first line must be "outcome: <result>", the result being exactly one of: ${step.outcomes.join(', ')}.` : ''} Write it last: it tells Moki this step is done. Do not start the next step.`,
   ].join('\n');
