@@ -30,10 +30,11 @@ Common problems, why they happen and what to do. Problems specific to the VS Cod
 
 | What you see | Why | What to do |
 |---|---|---|
-| A step shows **Failed** and the run **Blocked** | Its terminal closed before it wrote its summary, or its AI tool could not open | **Try again**; choose another AI when its own is not installed. What it delivered stays in its folder |
+| A step shows **Failed** and the run **Blocked** | Its terminal closed before it wrote its summary, or its AI tool could not open | **Resume the step** (choose another AI when its own is not installed), **Accept what it delivered**, or end the operation. What it delivered stays in its folder |
 | **Waiting for you** with a question | The step's agent asked something in its terminal | Answer in the run view: it goes to the terminal, or the step reopens with your answer when its terminal is gone |
 | The run asks which way to go | No arrow fits the step's result, or a step would run more times than the operation allows | Choose the next step, run it once more, or end the operation |
-| Nothing starts after a step | The run is paused, waits for your approval, or you are in another project | Resume or approve it; the next step starts when you are back in the project |
+| Nothing starts after a step | The run is paused or waits for your approval | Resume or approve it on top of the run screen |
+| A running step shows **no signal** | Nothing came out of its terminal and it wrote no file for 10 minutes | Open its terminal (the icon on its card) to see whether it is stuck |
 | A step waits for approval although its arrow is direct | Its agent executes through an MCP server | Expected: review and approve |
 
 Operations, agents and their contracts: [Agents and operations](agents.md).

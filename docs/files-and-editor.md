@@ -18,6 +18,7 @@ A `.md` file opens in a formatted editor ([TipTap](https://tiptap.dev)): heading
 - **Tables**: with the caret in a table, a bar adds or removes rows and columns.
 - **The source**: **Ctrl+E** shows the Markdown source, also editable; Ctrl+E again goes back.
 - **The reading view**: the eye button shows the file as a reader sees it.
+- **Zoom**: − % + on the file bar, **Ctrl + scroll**, **Ctrl+=**, **Ctrl+−** and **Ctrl+0** (back to 100%), from 50% to 250%. The size is remembered for every document. The text size itself is set in **Settings › Themes**.
 - **A large file** (over 1 MB) opens as editable text, so it stays fast; a note says so.
 - **Changed outside Moki**: if the AI changes a file while you edit it, nothing is overwritten — a notice offers **See the new version** or **Keep mine**.
 
@@ -39,7 +40,7 @@ A link to another file of the project — a heading, a comment, a PDF page — o
 
 ## PDF
 
-PDFs open with selectable text. You can:
+PDFs open with selectable text. Zoom with the buttons on the bar, **Ctrl + scroll**, **Ctrl+=** and **Ctrl+−**; **Ctrl+0** fits the page again. You can:
 
 - **highlight and comment** a selection, reply to comments, and change their color;
 - **edit pages** — rotate, move, insert, delete — and the title and author;

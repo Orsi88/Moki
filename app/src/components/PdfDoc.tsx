@@ -16,6 +16,7 @@ import { colorName } from './CommentColors';
 import { confirmDialog } from '../dialogs';
 import type { LinkJump } from '../internal-links';
 import { useAnchorJump } from './useInternalLinks';
+import { useZoomKeys } from './docZoom';
 import { PdfDraw } from './PdfDraw';
 
 // pdf.js and its worker load when the first PDF tab is shown (lazy-module.ts).
@@ -102,8 +103,27 @@ export function PdfDoc({ project, path, url, renew, native, onSaved, jump, onMis
   const [view, setView] = useState<'pages' | 'native'>('pages');
   const [zoom, setZoomState] = useState(1);
   const zoomed = useRef(false); // the person chose a zoom: it is no longer fitted to the window
-  const setZoom = (fn: (z: number) => number) => { zoomed.current = true; setZoomState(fn); };
   const scroller = useRef<HTMLDivElement>(null);
+  // The point under the pointer (or the view's centre) stays where it is when the zoom changes; without it the
+  // scroll stayed at the left edge while the pages grew to the right.
+  const focus = useRef<{ fx: number; fy: number; vx: number; vy: number } | null>(null);
+  const setZoom = (fn: (z: number) => number, at?: { x: number; y: number }) => {
+    const box = scroller.current;
+    if (box) {
+      const r = box.getBoundingClientRect();
+      const vx = at ? at.x - r.left : box.clientWidth / 2, vy = at ? at.y - r.top : box.clientHeight / 2;
+      focus.current = { fx: (box.scrollLeft + vx) / box.scrollWidth, fy: (box.scrollTop + vy) / box.scrollHeight, vx, vy };
+    }
+    zoomed.current = true;
+    setZoomState(fn);
+  };
+  useLayoutEffect(() => {
+    const box = scroller.current, f = focus.current;
+    focus.current = null;
+    if (!box || !f) return;
+    box.scrollLeft = f.fx * box.scrollWidth - f.vx;
+    box.scrollTop = f.fy * box.scrollHeight - f.vy;
+  }, [zoom]);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [mac, setMac] = useState(false);
   const [comments, setComments] = useState<PdfComment[]>([]);
@@ -219,6 +239,7 @@ export function PdfDoc({ project, path, url, renew, native, onSaved, jump, onMis
     return () => window.removeEventListener('moki:doc-side-close', close);
   }, []);
   // Until the person zooms, the pages fit the room left beside the comment column (never above 100%).
+  const refit = useRef<() => void>(() => {});
   useEffect(() => {
     const box = scroller.current;
     if (!box || view !== 'pages') return undefined;
@@ -230,11 +251,18 @@ export function PdfDoc({ project, path, url, renew, native, onSaved, jump, onMis
       const next = Math.max(0.5, Math.min(1, Math.floor((room / (widthPt * CSS_UNITS)) * 20) / 20));
       setZoomState((z) => (z === next ? z : next));
     };
+    refit.current = () => { zoomed.current = false; fit(); };
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(box);
     return () => watch.disconnect();
   }, [view, available, tab, info.pages, railOff]);
+  // Ctrl + wheel and Ctrl + = / − over the pages; Ctrl + 0 fits them to the window again.
+  useZoomKeys(scroller, {
+    zoomIn: (at) => setZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100), at),
+    zoomOut: (at) => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100), at),
+    reset: () => refit.current(),
+  }, view === 'pages');
   useEffect(() => {
     const box = stage.current;
     if (!box) return undefined;

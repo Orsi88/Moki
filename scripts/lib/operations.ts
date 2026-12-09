@@ -17,7 +17,8 @@ export const GATES = ['auto', 'approval'] as const; // auto: the next step start
 export const FROM_FORM = ''; // a link's map value for an input asked in the initial form instead
 export const MAX_ROUNDS = 10;
 
-export interface OperationStep { id: string; agent: string; x: number; y: number }
+// role: what the step does in this operation ("Preparation", "Analysis"); empty = the name of the lane under its card.
+export interface OperationStep { id: string; agent: string; x: number; y: number; role?: string }
 // map: input of the next step -> output (file name) of this step that answers it, or FROM_FORM.
 // when: the result of this step that leads here ('' = always, or otherwise when other arrows hold results).
 export interface OperationLink { from: string; to: string; gate: string; map: Record<string, string>; when: string }
@@ -67,6 +68,14 @@ export function suggestOutput(input: string, outputs: string[]): string {
 }
 
 // The first step: the chosen one, or the first that no arrow leads to.
+// A step's role in the operation: the one written on it, else the name of the lane under the middle of its card.
+export function stepRole(op: Pick<Operation, 'lanes'>, step: Pick<OperationStep, 'x' | 'role'>): string {
+  if (step.role) return step.role;
+  let left = 0;
+  for (const l of op.lanes) { if (step.x + 105 < left + l.width) return l.name; left += l.width; }
+  return '';
+}
+
 export const startOf = (op: Operation): string => (op.steps.some((s) => s.id === op.start) ? op.start
   : op.steps.find((s) => !op.links.some((l) => l.to === s.id))?.id ?? op.steps[0]?.id ?? '');
 
@@ -100,6 +109,7 @@ export function checkOperation(op: Operation, agents: OperationAgent[]): Operati
   }
   for (const s of op.steps) {
     if (!STEP_ID.test(s.id)) err('Invalid step id "{id}".', { id: s.id });
+    if ((s.role ?? '').length > 40) err('Keep step roles under 40 characters.');
     if (!byKey.has(s.agent)) err('The agent "{agent}" is not available (removed, or not usable yet).', { agent: s.agent.replace(/^\w+:/, '') });
   }
   const valid = op.links.filter((l) => steps.has(l.from) && steps.has(l.to));
@@ -180,7 +190,8 @@ export function cleanOperation(raw: unknown): Operation {
   const at = (v: unknown) => Math.min(Math.max(Math.round(Number(v) || 0), 0), 4000);
   const steps = (Array.isArray(r.steps) ? r.steps : []).map((s) => {
     const x = (s ?? {}) as Record<string, unknown>;
-    return { id: String(x.id ?? ''), agent: String(x.agent ?? ''), x: at(x.x), y: at(x.y) };
+    const role = text(x.role, 40);
+    return { id: String(x.id ?? ''), agent: String(x.agent ?? ''), x: at(x.x), y: at(x.y), ...(role ? { role } : {}) };
   });
   const lanes = (Array.isArray(r.lanes) ? r.lanes : []).map((l) => {
     const x = (l ?? {}) as Record<string, unknown>;

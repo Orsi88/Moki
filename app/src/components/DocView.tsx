@@ -19,6 +19,7 @@ import { LazyTipTap } from './LazyTipTap';
 import { CommentedEditor } from './CommentedEditor';
 import { Notice } from './Notice';
 import { useAnchorJump, type LinkResolver } from './useInternalLinks';
+import { useZoomKeys } from './docZoom';
 import type { LinkJump } from '../internal-links';
 import '../internal-links.css';
 
@@ -179,6 +180,11 @@ export function DocView({ content, project, mode, initialScrollTop = 0, onScroll
   const [keep, setKeep] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const body = useRef<HTMLDivElement>(null);
+  // Zoom of Markdown documents (reading, editor and source), one for all of them, remembered: − % + on the bar,
+  // Ctrl + wheel, Ctrl + = / − / 0 over the document.
+  const [mdZoom, setMdZoomState] = useState(() => Math.min(2.5, Math.max(0.5, Number(recall('qa-md-zoom')) || 1)));
+  const setMdZoom = (z: number) => { const next = Math.round(Math.min(2.5, Math.max(0.5, z)) * 100) / 100; setMdZoomState(next); remember('qa-md-zoom', String(next)); };
+  useZoomKeys(body, { zoomIn: () => setMdZoom(mdZoom + 0.1), zoomOut: () => setMdZoom(mdZoom - 0.1), reset: () => setMdZoom(1) }, content.kind === 'markdown');
   const scrollCallback = useRef(onScroll);
   scrollCallback.current = onScroll;
   const sourceMode = mode === 'source';
@@ -294,6 +300,13 @@ export function DocView({ content, project, mode, initialScrollTop = 0, onScroll
           {content.kind === 'drawing' && <button type="button" className={`icon-btn${drawingEdit ? ' on' : ''}`} title={drawingEdit ? t('Hide the drawing tools') : t('Edit drawing')} aria-label={drawingEdit ? t('Hide the drawing tools') : t('Edit drawing')} aria-pressed={drawingEdit} onClick={() => setDrawingEdit((on) => !on)}><IconEdit size={16} /></button>}
           {tags && <button type="button" className={`icon-btn${tagsOpen ? ' on' : ''}`} title={t('Tags')} aria-label={t('Tags')} aria-expanded={tagsOpen} onClick={() => setTagsOpen((v) => !v)}><IconTag size={16} /></button>}
           {nativeOffice && <span role="status" className="doc-saved muted small">{officeStatus.busy || officeStatus.dirty ? t('Saving…') : t('Saved')}</span>}
+          {content.kind === 'markdown' && (
+            <span className="doc-zoom" role="group" aria-label={t('Zoom')}>
+              <button type="button" className="icon-btn" title={t('Zoom out')} aria-label={t('Zoom out')} disabled={mdZoom <= 0.5} onClick={() => setMdZoom(mdZoom - 0.1)}>−</button>
+              <button type="button" className="doc-zoom-value small" title={t('Back to 100%')} aria-label={t('Back to 100%')} onClick={() => setMdZoom(1)}>{Math.round(mdZoom * 100)}%</button>
+              <button type="button" className="icon-btn" title={t('Zoom in')} aria-label={t('Zoom in')} disabled={mdZoom >= 2.5} onClick={() => setMdZoom(mdZoom + 0.1)}>+</button>
+            </span>
+          )}
           {content.kind === 'markdown' && <button type="button" className={`icon-btn${sourceMode ? ' on' : ''}`}
             title={sourceMode ? t('Back to the document (Ctrl+E)') : t('Markdown source (Ctrl+E)')} aria-label={t('Markdown source')} aria-pressed={sourceMode}
             onClick={() => onMode(sourceMode ? (home === 'source' ? 'preview' : home) : 'source')}><IconCode size={16} /></button>}
@@ -340,7 +353,7 @@ export function DocView({ content, project, mode, initialScrollTop = 0, onScroll
         </Notice>
       )}
 
-      <div ref={body} className="doc-body">
+      <div ref={body} className={`doc-body${content.kind === 'markdown' && mdZoom !== 1 ? ' md-zoomed' : ''}`} style={content.kind === 'markdown' ? { '--md-zoom': mdZoom } as CSSProperties : undefined}>
         {content.kind === 'markdown' && mode === 'source' && (
           <textarea className="editor md-source" readOnly={!content.editable} spellCheck={false} value={draft} aria-label={t('Markdown source')}
             onChange={content.editable ? (e) => onDraft(e.target.value) : undefined} />

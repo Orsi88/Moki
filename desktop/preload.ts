@@ -1,7 +1,7 @@
 // Bridge between the UI and the main process. The UI gets only these
 // functions; every call is validated again in main.ts / service.ts.
 
-import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron';
 
 contextBridge.exposeInMainWorld('qa', {
   call: (method: string, ...args: unknown[]) => ipcRenderer.invoke('qa:call', method, args),
@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('qa', {
     return () => { ipcRenderer.removeListener('qa:changed', listener); };
   },
   openLink: (url: string) => ipcRenderer.invoke('qa:open-link', url),
+  // The zoom of this window (Settings › Themes): the browser's own, so every size and pointer position follows it.
+  setZoom: (factor: number) => { if (Number.isFinite(factor)) webFrame.setZoomFactor(Math.min(1.5, Math.max(0.8, factor))); },
   noteAssist: (request: { id: string; helper: string; text: string; prefer: string; language: string }) => ipcRenderer.invoke('qa:note-assist', request),
   noteAssistCancel: (id: string) => ipcRenderer.invoke('qa:note-assist-cancel', id),
   hudsonPlan: (request: { id: string; project: string; prefer: string; language: string }) => ipcRenderer.invoke('qa:hudson-plan', request),

@@ -45,6 +45,9 @@ process.env.QA_MCP_SERVER = join(DIST, 'mcp.mjs').replace(`app.asar${sep}`, `app
 // when they end (an operation step, scratch cleanup) belongs to their workspace, not to the one on screen.
 const termWorkspace = new Map<string, string>();
 const sameDir = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b));
+// Terminals started out of sight (operation steps, routines): they do not come back as tabs when their project opens
+// again; the step's card shows one on request.
+const backstage = new Set<string>();
 const inOpenWorkspace = (id: string) => sameDir(termWorkspace.get(id) ?? workspaceDir(ROOT), workspaceDir(ROOT));
 
 // A terminal that ended may have run a step of an operation: the run learns it here, even when its project or its
@@ -52,6 +55,7 @@ const inOpenWorkspace = (id: string) => sameDir(termWorkspace.get(id) ?? workspa
 const terminals = createTerminals((channel, id, payload) => win?.webContents.send(channel, id, payload), (id, project) => {
   const workspace = termWorkspace.get(id) ?? workspaceDir(ROOT);
   termWorkspace.delete(id);
+  backstage.delete(id);
   if (project) { try { service.operationStepExited(project, id, workspace); } catch { /* a run that is gone */ } }
   // Scratch files are not kept: the last terminal of a project takes its temporary/ (requests, pasted prints, renders)
   // and its --mcp-config files with it; with no terminal left at all, the workspace's scratch files go too. Only in the
@@ -133,7 +137,9 @@ const service = createService(ROOT, {
   },
   onWorkspace: (dir) => { searchWindow?.close(); setWorkspaceEnv(ROOT, dir); },
   killTerminal: (id) => terminals.kill(id),
-  startTerminal: (id, project) => { const error = terminals.start(id, 100, 30, project); terminals.detach(id); return error; },
+  // A terminal started with no tab (a routine's step, an operation step out of sight): it belongs to the open workspace.
+  startTerminal: (id, project) => { const error = terminals.start(id, 100, 30, project); if (!error && !termWorkspace.has(id)) termWorkspace.set(id, workspaceDir(ROOT)); terminals.detach(id); if (!error) backstage.add(id); return error; },
+  terminalActivity: (id) => terminals.activity(id),
   runningTerminals: (project) => terminals.list().filter((term) => term.project === project && inOpenWorkspace(term.id)).length,
   terminalWorkspaces: () => [...new Set(terminals.list().map((term) => termWorkspace.get(term.id) ?? workspaceDir(ROOT)))],
   terminalAlive: (id) => terminals.alive(id),
@@ -462,7 +468,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on('qa:term-kill', (event, id: unknown) => { if (trusted(event) && typeof id === 'string') terminals.kill(id); });
     // A project opened again: the terminals still running for it, and what one printed while its tab was away.
     ipcMain.handle('qa:term-list', (event, project: unknown) => (trusted(event) && typeof project === 'string'
-      ? terminals.list().filter((x) => x.project === project && inOpenWorkspace(x.id)).map((x) => ({ id: x.id, title: x.title, ...(x.tool ? { tool: x.tool } : {}) })) : []));
+      ? terminals.list().filter((x) => x.project === project && inOpenWorkspace(x.id) && !backstage.has(x.id)).map((x) => ({ id: x.id, title: x.title, ...(x.tool ? { tool: x.tool } : {}) })) : []));
     ipcMain.handle('qa:term-attach', (event, id: unknown) => (trusted(event) && typeof id === 'string' ? terminals.attach(id) : null));
     // Flow control: the window confirms how much output it drew (finite, >= 0, capped), or that its tab left.
     ipcMain.on('qa:term-ack', (event, id: unknown, bytes: unknown) => {
@@ -599,6 +605,17 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     createWindow();
+    // Operations move on by themselves, whatever is on screen: every few seconds each project with a terminal running
+    // (in the workspace it started in) is looked at, so a step that delivered closes and the next one starts.
+    setInterval(() => {
+      const seen = new Set<string>();
+      for (const term of terminals.list()) {
+        const workspace = termWorkspace.get(term.id) ?? workspaceDir(ROOT);
+        if (!term.project || seen.has(`${workspace}\n${term.project}`)) continue;
+        seen.add(`${workspace}\n${term.project}`);
+        try { service.driveOperations(term.project, undefined, workspace); } catch { /* a project that is gone */ }
+      }
+    }, 5000);
     const showMain = () => {
       if (!win || win.isDestroyed()) createWindow();
       if (!win) return;

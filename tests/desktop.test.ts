@@ -4035,3 +4035,132 @@ test('files mentioned with @ go as context: the project files and the linked fol
     rmSync(join(root, 'workspace', 'projects', made.id), { recursive: true, force: true });
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
+
+test('operations run without the window: steps start out of sight, their terminal closes when done; roles name the steps; a stopped step is accepted, the operation ended with its final deliverable', () => {
+  let n = 0;
+  const alive = new Set<string>();
+  const killed: string[] = [];
+  const shown: string[] = [];
+  const prompts: string[] = [];
+  const svc = createService(root, {
+    ...noLaunch,
+    launch: (_tool, prompt) => { prompts.push(prompt); return { opened: true, message: '', terminal: { id: `t${++n}`, title: 'claude' } }; },
+    detectTools: () => ({ claude: true }) as never,
+    startTerminal: (id) => { alive.add(id); shown.push(id); return ''; },
+    terminalAlive: (id) => alive.has(id),
+    killTerminal: (id) => { alive.delete(id); killed.push(id); },
+  });
+  const op = svc.saveOperation({
+    name: 'Papéis', description: '', lanes: [{ id: 'l1', name: 'Revisão', color: '#7fb2e5', width: 300 }],
+    steps: [{ id: 's1', agent: 'library:requirements-analyst', x: 20, y: 60 }, { id: 's2', agent: 'library:test-designer', x: 320, y: 60, role: 'Desenhar os testes' }],
+    links: [{ from: 's1', to: 's2', gate: 'auto', map: {} }],
+  });
+  assert.equal(svc.operations().find((o) => o.id === op.id)?.steps[1].role, 'Desenhar os testes', 'the role is saved');
+  assert.throws(() => svc.saveOperation({ ...op, steps: op.steps.map((s) => ({ ...s, role: 'x'.repeat(60) })) }), /Keep step roles under 40 characters/);
+  svc.setProjectOperations('acme', [op.id]);
+  assert.deepEqual(svc.operationPlan('acme', op.id).steps.map((s) => s.role), ['Revisão', 'Desenhar os testes'], 'no role written: the lane under it');
+
+  const run = svc.startOperation('acme', op.id, { tools: { s1: 'claude', s2: 'claude' }, answers: [{ step: 's1', input: 'User stories', text: 'US-1', files: [] }] });
+  const dir = join(root, 'workspace', 'projects', 'acme', 'runs', run.id);
+  assert.deepEqual(run.steps.map((s) => s.role), ['Revisão', 'Desenhar os testes']);
+  assert.match(readFileSync(join(dir, 'inputs', 'request.md'), 'utf8'), /## For Revisão \(/);
+
+  // The main process drives it: the first step starts in a terminal no tab shows.
+  assert.deepEqual(svc.driveOperations('acme'), [{ run: run.id, step: 's1' }]);
+  assert.deepEqual(shown, ['t1']);
+  assert.equal(svc.operationRun('acme', run.id).visits[0].live, true);
+  assert.ok(typeof svc.operationRun('acme', run.id).visits[0].activityAt === 'number');
+
+  // Done: the next step starts on its own; the finished step's terminal closes a few seconds later, not at once.
+  mkdirSync(join(dir, 'outputs', 's1'), { recursive: true });
+  for (const f of ['review-matrix.json', 'Matriz.xlsx', 'Relatório.pdf']) writeFileSync(join(dir, 'outputs', 's1', f), 'x');
+  writeFileSync(join(dir, 'handoff', 's1.md'), 'Revisei.');
+  assert.deepEqual(svc.driveOperations('acme'), [{ run: run.id, step: 's2' }]);
+  assert.equal(killed.length, 0, 'it may still be printing its last lines');
+  const state = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+  state.visits[0].finishedAt = new Date(Date.now() - 60_000).toISOString();
+  writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
+  svc.driveOperations('acme');
+  assert.deepEqual(killed, ['t1']);
+  const requestFile = /in the file (\S+) \(/.exec(prompts[1])?.[1] ?? '';
+  assert.match(existsSync(join(root, requestFile)) ? readFileSync(join(root, requestFile), 'utf8') : prompts[1], /Your role in this operation: Desenhar os testes\. Do that part only\./);
+
+  // The second step stops with part of its work: accepted as it is, the operation ends (no arrow after it).
+  mkdirSync(join(dir, 'outputs', 's2'), { recursive: true });
+  writeFileSync(join(dir, 'outputs', 's2', 'mapping.md'), 'x');
+  const accepted = svc.acceptOperationStep('acme', run.id);
+  assert.deepEqual(killed, ['t1', 't2'], 'its terminal closes');
+  assert.equal(accepted.visits[1].status, 'done');
+  assert.ok(accepted.artifacts.includes(`workspace/projects/acme/runs/${run.id}/outputs/s2/mapping.md`));
+  assert.equal(accepted.status, 'completed');
+  assert.throws(() => svc.finishOperation('acme', run.id, ''), /has ended/);
+
+  // Ended by the user, naming its final deliverable among the files it delivered.
+  const other = svc.startOperation('acme', op.id, { tools: { s1: 'claude', s2: 'claude' } });
+  const otherDir = join(root, 'workspace', 'projects', 'acme', 'runs', other.id);
+  svc.driveOperations('acme');
+  mkdirSync(join(otherDir, 'outputs', 's1'), { recursive: true });
+  writeFileSync(join(otherDir, 'outputs', 's1', 'Matriz.xlsx'), 'x');
+  const files = svc.operationRun('acme', other.id).files ?? [];
+  assert.deepEqual(files, [{ slot: 's1', path: `runs/${other.id}/outputs/s1/Matriz.xlsx` }]);
+  assert.throws(() => svc.finishOperation('acme', other.id, `runs/${other.id}/inputs/request.md`));
+  const finished = svc.finishOperation('acme', other.id, files[0].path);
+  assert.equal(finished.ended, true);
+  assert.ok(killed.includes('t3'), 'the step under way stops');
+  assert.deepEqual(svc.driveOperations('acme'), []);
+});
+
+test('an operation keeps its conversation: what happened, the agent question once, your answer, approvals and the end; an older run shows its log', () => {
+  let n = 0;
+  const alive = new Set<string>();
+  const typed: string[] = [];
+  const svc = createService(root, {
+    ...noLaunch,
+    launch: () => ({ opened: true, message: '', terminal: { id: `c${++n}`, title: 'claude' } }),
+    detectTools: () => ({ claude: true }) as never,
+    startTerminal: (id) => { alive.add(id); return ''; },
+    terminalAlive: (id) => alive.has(id),
+    killTerminal: (id) => { alive.delete(id); },
+    writeTerminal: (_id, data) => { typed.push(data); },
+  });
+  const op = svc.saveOperation({
+    name: 'Conversa', description: '', lanes: [{ id: 'l1', name: 'Revisão', color: '#7fb2e5', width: 300 }],
+    steps: [{ id: 's1', agent: 'library:requirements-analyst', x: 20, y: 60 }, { id: 's2', agent: 'library:test-designer', x: 320, y: 60 }],
+    links: [{ from: 's1', to: 's2', gate: 'approval', map: {} }],
+  });
+  const run = svc.startOperation('acme', op.id, { tools: { s1: 'claude', s2: 'claude' } });
+  const dir = join(root, 'workspace', 'projects', 'acme', 'runs', run.id);
+  const kinds = () => (svc.operationRun('acme', run.id).chat ?? []).map((m) => m.kind);
+  svc.driveOperations('acme');
+  mkdirSync(join(dir, 'waiting'), { recursive: true });
+  writeFileSync(join(dir, 'waiting', 's1.md'), 'Bloqueia depois de **3** tentativas?');
+  svc.driveOperations('acme');
+  svc.driveOperations('acme');
+  assert.deepEqual(kinds(), ['started', 'question'], 'the question is said once');
+  mkdirSync(join(root, 'workspace', 'projects', 'acme', 'temporary', 'attachments'), { recursive: true });
+  writeFileSync(join(root, 'workspace', 'projects', 'acme', 'temporary', 'attachments', 'tela.png'), 'x');
+  assert.throws(() => svc.answerOperationStep('acme', run.id, 'olha', ['../other/x.png']), /Attach files of this project/);
+  assert.equal(svc.answerOperationStep('acme', run.id, 'Sim, bloqueia', ['temporary/attachments/tela.png']).sent, 'terminal');
+  assert.deepEqual(typed, ['Sim, bloqueia (attached files: workspace/projects/acme/temporary/attachments/tela.png)\r'], 'the agent gets the paths');
+  rmSync(join(dir, 'waiting', 's1.md'));
+  mkdirSync(join(dir, 'outputs', 's1'), { recursive: true });
+  for (const f of ['review-matrix.json', 'Matriz.xlsx', 'Relatório.pdf']) writeFileSync(join(dir, 'outputs', 's1', f), 'x');
+  writeFileSync(join(dir, 'handoff', 's1.md'), 'Revisei.');
+  svc.driveOperations('acme');
+  svc.approveOperationStep('acme', run.id);
+  svc.driveOperations('acme');
+  const chat = svc.operationRun('acme', run.id).chat ?? [];
+  assert.deepEqual(chat.map((m) => m.kind), ['started', 'question', 'answer', 'done', 'waiting', 'approved', 'started']);
+  assert.equal(chat[1].text, 'Bloqueia depois de **3** tentativas?');
+  assert.equal(chat[2].text, 'Sim, bloqueia');
+  assert.deepEqual(chat[2].files, ['temporary/attachments/tela.png'], 'the conversation keeps the attachment');
+  assert.ok(chat[3].files?.includes(`runs/${run.id}/outputs/s1/Matriz.xlsx`), 'the files it delivered, from the project');
+  assert.equal(chat[4].slot, 's2');
+  svc.finishOperation('acme', run.id, `runs/${run.id}/outputs/s1/Matriz.xlsx`);
+  assert.deepEqual((svc.operationRun('acme', run.id).chat ?? []).at(-1), { ...(svc.operationRun('acme', run.id).chat ?? []).at(-1), kind: 'ended', files: [`runs/${run.id}/outputs/s1/Matriz.xlsx`] });
+
+  // A run from before the conversation: its log lines.
+  rmSync(join(dir, 'chat.jsonl'));
+  const old = svc.operationRun('acme', run.id).chat ?? [];
+  assert.ok(old.length > 0 && old.every((m) => m.kind === 'log' && m.text));
+});

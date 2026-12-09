@@ -1,6 +1,8 @@
 // Operations: the live view's summary and medals (app/src/operation-medals.ts), and taking an operation with its
 // library agents to another computer (scripts/lib/operations.ts packOperation/unpackOperation).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { avatarOf, duration, runSummary } from '../app/src/operation-medals.ts';
 import { cleanOperation, freeOperationId, libraryAgentsOf, packOperation, unpackOperation } from '../scripts/lib/operations.ts';
@@ -40,4 +42,13 @@ test('operation file: carries the operation and its library agents, read back wi
   assert.throws(() => unpackOperation({ ...pack, operation: { ...op, steps: [] } }), /incomplete/);
   assert.equal(freeOperationId('review', ['review', 'review-2']), 'review-3');
   assert.equal(freeOperationId('new', ['review']), 'new');
+});
+
+// The run board keeps the drawing of the configuration board: its cards stay placed by left/top (position: absolute
+// from .ops-card), so no rule of .ops-run-card may set another position.
+test('run board: the cards keep their place on the board', () => {
+  const css = readFileSync(join(import.meta.dirname, '..', 'app', 'src', 'styles.css'), 'utf8');
+  const rules = [...css.matchAll(/([^{}]*\.ops-run-card[^{}]*)\{([^}]*)\}/g)].filter((m) => /\.ops-run-card(?![\w-])/.test(m[1]));
+  assert.ok(rules.length > 0);
+  for (const [, selector, body] of rules) assert.doesNotMatch(body, /(^|;|\s)position\s*:/, selector.trim());
 });

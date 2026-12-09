@@ -18,6 +18,7 @@ Um `.md` abre num editor formatado ([TipTap](https://tiptap.dev)): títulos, lis
 - **Tabelas**: com o cursor numa tabela, uma barra acrescenta ou tira linhas e colunas.
 - **O código-fonte**: **Ctrl+E** mostra o Markdown, também editável; Ctrl+E de novo volta.
 - **O modo de leitura**: o botão do olho mostra o arquivo como um leitor o vê.
+- **Zoom**: − % + na barra do arquivo, **Ctrl + roda**, **Ctrl+=**, **Ctrl+−** e **Ctrl+0** (volta a 100%), de 50% a 250%. O tamanho vale para todos os documentos. O tamanho do texto em si fica em **Configurações › Temas**.
 - **Um arquivo grande** (mais de 1 MB) abre como texto editável, para continuar rápido; um aviso explica.
 - **Alterado fora do Moki**: se a IA muda um arquivo enquanto você edita, nada é sobrescrito — um aviso oferece **Ver a versão nova** ou **Manter a minha**.
 
@@ -39,7 +40,7 @@ Um link para outro arquivo do projeto — um título, um comentário, uma págin
 
 ## PDF
 
-Os PDFs abrem com texto selecionável. Você pode:
+Os PDFs abrem com texto selecionável. Dê zoom pelos botões da barra, **Ctrl + roda**, **Ctrl+=** e **Ctrl+−**; **Ctrl+0** volta a ajustar a página. Você pode:
 
 - **destacar e comentar** um trecho, responder comentários e trocar a cor deles;
 - **Desenhar** nas páginas — lápis, marca-texto, linha, seta, retângulo, elipse e texto, em sete cores e três espessuras. **Ctrl+Z** desfaz o último traço; **Salvar desenho** grava tudo no PDF como anotações padrão, que o Acrobat, os navegadores e o celular também mostram. Cada desenho aparece na lista de comentários; a borracha, ou apagar ali, remove o desenho;

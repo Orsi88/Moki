@@ -30,10 +30,11 @@ Problemas comuns, por que acontecem e o que fazer. Os problemas específicos da 
 
 | O que aparece | Por quê | O que fazer |
 |---|---|---|
-| Um passo aparece como **Falhou** e a execução como **Bloqueada** | O terminal dele fechou antes do resumo, ou a IA dele não conseguiu abrir | **Tentar de novo**; escolha outra IA quando a dele não estiver instalada. O que ele entregou fica na pasta dele |
+| Um passo aparece como **Falhou** e a execução como **Bloqueada** | O terminal dele fechou antes do resumo, ou a IA dele não conseguiu abrir | **Retomar a etapa** (escolha outra IA quando a dele não estiver instalada), **Aceitar o que entregou** ou encerrar a operação. O que ele entregou fica na pasta dele |
 | **Aguardando você** com uma pergunta | O agente do passo perguntou algo no terminal | Responda na tela da execução: a resposta vai para o terminal, ou o passo reabre com ela quando o terminal não existe mais |
 | A execução pergunta qual caminho seguir | Nenhuma seta serve para o resultado do passo, ou um passo rodaria mais vezes do que a operação permite | Escolha o próximo passo, rode mais uma vez ou encerre a operação |
-| Nada começa depois de um passo | A execução está pausada, espera sua aprovação, ou você está em outro projeto | Retome ou aprove; o próximo passo começa quando você volta ao projeto |
+| Nada começa depois de um passo | A execução está pausada ou espera sua aprovação | Retome ou aprove no topo da tela da execução |
+| Um passo em andamento mostra **sem sinal** | O terminal dele não escreveu nada e ele não gravou arquivo por 10 minutos | Abra o terminal (o ícone no cartão) para ver se travou |
 | Um passo espera aprovação mesmo com a seta direta | O agente dele executa por um servidor MCP | Esperado: revise e aprove |
 
 Operações, agentes e os contratos deles: [Agents and operations](../agents.md) (em inglês).

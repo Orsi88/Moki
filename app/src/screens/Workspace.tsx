@@ -588,18 +588,16 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
     }, prune(b, alive)));
   }, [tabs, terms, termsReady, viewReady, board.tabs, apply]);
 
-  // Operations move on when a step's files are there: the next step starts in a terminal tab (or waits for approval).
+  // Operations move on when a step's files are there: the next step starts out of sight (its card shows its terminal),
+  // or waits for approval. The main process does the same every few seconds, with this window or without it.
   const advancing = useRef(false);
   const advanceOps = useCallback(() => {
     if (advancing.current) return;
     advancing.current = true;
-    api.advanceOperations(project.id)
-      .then((ready) => Promise.all(ready.map((r) => api.startOperationStep(project.id, r.run, r.step, conversationLanguage())
-        .then((res) => { if (res.terminal) addTerminal(res.terminal); else if (!res.opened) setError(res.message ?? t('Could not open the tool.')); })
-        .catch((e: Error) => setError(e.message)))))
+    api.driveOperations(project.id, conversationLanguage())
       .catch(() => { /* shown in the run */ })
       .finally(() => { advancing.current = false; setOpsTick((n) => n + 1); });
-  }, [project.id, addTerminal]);
+  }, [project.id]);
   advanceRef.current = advanceOps;
   useEffect(() => { advanceOps(); }, [advanceOps]);
 
@@ -1202,9 +1200,8 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
               ? <OperationLaunch key={opView.id} project={project.id} operation={opView.id} tools={tools} onClose={() => setOpView(null)}
                   onStarted={(run) => { setOpView({ kind: 'run', id: run.id }); advanceOps(); }} />
               : opView && <OperationRunView key={opView.id} project={project.id} run={opView.id} tick={opsTick} tools={tools}
-                  hasTerminal={(id) => terms.some((x) => x.id === id)}
                   onTerminal={(term) => { setOpView(null); addTerminal(term); }}
-                  onOpenFile={(path) => openPath(path)} onClose={() => setOpView(null)} onChanged={advanceOps} />}
+                  onOpenFile={(path) => openPath(path)} onLink={(href) => onLinkFrom(`runs/${opView.id}/waiting/question.md`, href)} onClose={() => setOpView(null)} onChanged={advanceOps} />}
           </div>
         )}
         {note && (

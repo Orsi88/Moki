@@ -14,10 +14,25 @@ As Configurações usam um menu lateral com os grupos **Seu workspace**, **Conex
 | **Servidores MCP** | As ferramentas que a IA recebe — navegadores, bancos de dados, trackers — para todos os projetos ou para os escolhidos. Veja [Servidores MCP](mcp-servers.md). |
 | **Templates** | Fonte, cores, cabeçalho, rodapé, logo e marca d'água dos PDFs, Word e Excel que as atividades geram; as tags dizem quais projetos usam cada um. **Enviar arquivo-base** (.docx, .xlsx, .md ou .pdf; .doc e .xls são convertidos): a IA segue a estrutura e a formatação dele nos documentos novos, como um modelo anexado no chat, com uma nota opcional do que manter. |
 | **Marcadores** | Os ícones que você coloca nos comentários (⭐ Importante, 🔍 Revisar…), cada um com nome, cor (a cor das áreas que ele marca) e significado. As IAs leem os significados em `workspace/markers.json`. Veja [Arquivos e editor](files-and-editor.md#comentários). |
-| **Temas** | A paleta e a aparência do Moki, com temas independentes para terminais e documentos. |
+| **Temas** | O visual do Moki, como a Aparência do Obsidian: paleta e modo, uma cor de destaque sua, temas de terminal e documentos, temas e trechos CSS próprios, fontes, tamanho do texto e zoom. Veja [Temas](#temas). |
 | **Rotinas e notificações** | Verificações agendadas por projeto, análises concluídas para revisar, histórico e preferências do workspace. |
 
 Para configurar em linguagem natural num terminal, peça o agente `configurador`. Ele lê a configuração existente, mostra o plano no chat e aplica os passos aprovados com `npm run configure`, pelas mesmas validações destas telas.
+
+### Temas
+
+Cada linha é uma configuração, com o controle à direita:
+
+| Configuração | O que faz |
+|---|---|
+| **Aparência** | A paleta do Moki, claro/escuro/sistema, e os temas dos terminais e dos documentos. |
+| **Cor de destaque** | Uma das cores da paleta ou qualquer cor que você escolher; ↺ volta à da paleta. |
+| **Tema** | Um `.css` de `<workspace>/.moki/themes`, aplicado por cima do Moki. O ícone de pasta abre a pasta, o de atualizar lê de novo. |
+| **Trechos CSS** | Cada `.css` de `<workspace>/.moki/snippets`, com um interruptor; vários podem ficar ligados. |
+| **Fontes** | Fonte da interface, do texto e do código (as fontes instaladas aparecem como sugestão) e o tamanho do texto dos documentos. |
+| **Zoom** | A janela inteira, de 80% a 150%; também **Ctrl + Shift + roda**. |
+
+**Restaurar padrão** desliga tudo. Temas e trechos são do workspace (como um cofre do Obsidian); as outras escolhas ficam neste computador.
 
 ### Rotinas e notificações
 

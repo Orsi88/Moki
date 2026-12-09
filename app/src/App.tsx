@@ -8,6 +8,7 @@ import { IdeDialog } from './components/IdeDialog';
 import { UsageStatus } from './components/UsageStatus';
 import { NoteDialog } from './components/NoteDialog';
 import { Home } from './screens/Home';
+import { refreshUserCss } from './user-css';
 import { WorkspacePicker } from './screens/WorkspacePicker';
 import type { SettingsTab } from './screens/Settings';
 
@@ -44,6 +45,8 @@ export function App() {
   const [pendingPath, setPendingPath] = useState<string | null>(null); // a file a note window asked to open
   // The open workspace. null: the app starts on the workspace picker, like Obsidian's vault switcher.
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
+  // Another workspace: its own theme and CSS snippets (.moki/themes, .moki/snippets).
+  useEffect(() => { if (workspace) void refreshUserCss(); }, [workspace?.path]);
   const [search, setSearch] = useState(false); // the search panel replaces the left list
   const [quickNote, setQuickNote] = useState(false);
   const [ideCompanion, setIdeCompanion] = useState(false);

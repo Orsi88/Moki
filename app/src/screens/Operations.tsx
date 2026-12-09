@@ -21,6 +21,7 @@ import { BackArrow, ListHead, ListTabs, ListTools, countLabel, matchesQuery } fr
 import { StarButton, useFavorites } from '../components/Favorites';
 import { arrowPath, BOARD_H, BOARD_W, CARD_H, CARD_W, cardHeight, dotOffset, dotsFor, LANE_HEAD } from '../components/opsBoard';
 import { confirmDialog } from '../dialogs';
+import { BoardZoomControls, useBoardZoom } from '../components/boardZoom';
 
 const BOARD_MIN = 180; // px: the board's height can be dragged between this and what leaves room for the panels below
 const PANELS_MIN = 220; // px: the panels below the board keep at least this
@@ -113,6 +114,12 @@ export function Operations({ tools }: Props) {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', stop);
   };
   const dirty = draft !== null && snapshot(draft) !== saved;
+  // Zoom of the board (per operation); "fit" shows every card.
+  const flow = {
+    width: Math.max(320, ...(draft?.steps ?? []).map((s) => s.x + CARD_W + 40), (draft?.lanes ?? []).reduce((sum, l) => sum + l.width, 0)),
+    height: Math.max(LANE_HEAD + 160, ...(draft?.steps ?? []).map((s) => s.y + CARD_H * 2 + 60)),
+  };
+  const { zoom, setZoom, fit } = useBoardZoom(draft?.id || 'new', scroller, flow);
 
   const load = useCallback(() => {
     api.operations().then(setList).catch((e: Error) => setError(e.message));
@@ -140,6 +147,12 @@ export function Operations({ tools }: Props) {
     const agent = agentOf(stepId);
     if (agent) return agentFace(agent.name, agent.description).label;
     return (draft?.steps.find((s) => s.id === stepId)?.agent ?? stepId).replace(/^\w+:/, '');
+  };
+  // The lane under the middle of a card: the step's role when none is written.
+  const laneUnder = (x: number) => {
+    let left = 0;
+    for (const l of draft?.lanes ?? []) { if (x + CARD_W / 2 < left + l.width) return l.name; left += l.width; }
+    return '';
   };
   const outcomesOf = (stepId: string) => agentOf(stepId)?.outcomes ?? [];
   const dotsOf = (stepId: string) => dotsFor(outcomesOf(stepId));
@@ -183,7 +196,7 @@ export function Operations({ tools }: Props) {
   const startResize = (e: ReactPointerEvent, lane: OperationLane) => {
     e.stopPropagation(); e.preventDefault();
     const start = e.clientX;
-    const move = (m: PointerEvent) => setLane(lane.id, { width: Math.min(Math.max(Math.round(lane.width + m.clientX - start), 160), 1200) });
+    const move = (m: PointerEvent) => setLane(lane.id, { width: Math.min(Math.max(Math.round(lane.width + (m.clientX - start) / zoom), 160), 1200) });
     const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', stop);
   };
@@ -234,7 +247,7 @@ export function Operations({ tools }: Props) {
   // ---------- the board: drag a card to move it; drag from its dot to another card to link them ----------
   const at = (e: { clientX: number; clientY: number }) => {
     const r = board.current?.getBoundingClientRect();
-    return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
+    return { x: (e.clientX - (r?.left ?? 0)) / zoom, y: (e.clientY - (r?.top ?? 0)) / zoom }; // board units, whatever the zoom
   };
   const startMove = (e: ReactPointerEvent, id: string) => {
     if (e.button !== 0 || !draft) return;
@@ -243,9 +256,9 @@ export function Operations({ tools }: Props) {
     const start = { x: e.clientX, y: e.clientY };
     let moved = false;
     const move = (m: PointerEvent) => {
-      const dx = m.clientX - start.x;
-      const dy = m.clientY - start.y;
-      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      const dx = (m.clientX - start.x) / zoom;
+      const dy = (m.clientY - start.y) / zoom;
+      if (!moved && Math.abs(dx * zoom) + Math.abs(dy * zoom) < 4) return;
       moved = true;
       const x = Math.min(Math.max(step.x + dx, 0), BOARD_W - CARD_W);
       const y = Math.min(Math.max(step.y + dy, 0), BOARD_H - heightOf(id));
@@ -413,7 +426,7 @@ export function Operations({ tools }: Props) {
 
             <div className="ops-board-frame">
             <div className="ops-board-scroll" ref={scroller} style={{ height: boardH }}>
-              <div className="ops-board" ref={board} style={{ width: BOARD_W, height: BOARD_H }} onPointerDown={startPan}>
+              <div className="ops-board" ref={board} style={{ width: BOARD_W, height: BOARD_H, zoom }} onPointerDown={startPan}>
                 {draft.lanes.map((lane, i) => {
                   const left = draft.lanes.slice(0, i).reduce((sum, l) => sum + l.width, 0);
                   const style = { left, width: lane.width, height: BOARD_H, '--lane': lane.color } as CSSProperties;
@@ -470,11 +483,11 @@ export function Operations({ tools }: Props) {
                       onPointerDown={(e) => startMove(e, s.id)} onKeyDown={(e) => { if (e.key === 'Enter') setSel({ kind: 'step', id: s.id }); }}>
                       <div className="ops-card-head">
                         {n >= 0 && <span className="ops-card-n">{n + 1}</span>}
-                        <span className="ops-card-name">{stepName(s.id)}</span>
+                        <span className="ops-card-name">{s.role || stepName(s.id)}</span>
                         {check?.start === s.id && <span className="ops-card-start">{t('Start')}</span>}
                       </div>
                       <div className="ops-card-meta muted small">
-                        {agent ? <>{t('{i} in · {o} out', { i: agent.inputs.length, o: agent.outputs.length })} · {aiName(agent.ai)}</> : t('Agent not available')}
+                        {agent ? <>{s.role ? `${stepName(s.id)} · ` : ''}{t('{i} in · {o} out', { i: agent.inputs.length, o: agent.outputs.length })} · {aiName(agent.ai)}</> : t('Agent not available')}
                       </div>
                       {executes && <span className="pill pill-warn ops-card-pill">{t('Executes via MCP')}</span>}
                       {dotsOf(s.id).map((w) => (
@@ -491,6 +504,7 @@ export function Operations({ tools }: Props) {
                 })}
               </div>
             </div>
+            <BoardZoomControls zoom={zoom} setZoom={setZoom} fit={fit} />
             {!expanded && (
               <button type="button" className="icon-btn ops-board-expand" onClick={() => { setExpanded(true); setAdding(false); }}
                 title={t('Use the whole window for the board')} aria-label={t('Expand')}><IconExpand size={15} /></button>
@@ -583,6 +597,12 @@ export function Operations({ tools }: Props) {
                         </span>
                       </header>
                       <div className="ops-panel-body">
+                        <label className="field">
+                          <span>{t('Role in this operation')}</span>
+                          <input value={selectedStep.role ?? ''} maxLength={40} placeholder={laneUnder(selectedStep.x) || t('e.g. Review the stories')}
+                            onChange={(e) => update((d) => ({ ...d, steps: d.steps.map((s) => (s.id === selectedStep.id ? { ...s, role: e.target.value } : s)) }))} />
+                          <span className="muted small">{t('What this agent does here. The run, the start form and the request to the agent call the step by it. Empty: the lane name.')}</span>
+                        </label>
                         {agent && <p className="muted small ops-description">{agent.description}</p>}
                         {agent && (
                           <>
