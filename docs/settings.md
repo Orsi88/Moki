@@ -16,8 +16,23 @@ For plain-language setup from a terminal, ask for the `configurador` agent. It r
 | **MCP servers** | The tools the AI gets — browsers, databases, trackers — for every project or for chosen ones. See [MCP servers](mcp-servers.md). |
 | **Templates** | Font, colors, header, footer, logo and watermark of the PDF, Word and Excel files activities generate; tags say which projects use each one. **Upload a base file** (.docx, .xlsx, .md or .pdf; .doc and .xls are converted) and the AI follows its structure and formatting for new documents, like a model attached in a chat, with an optional note on what to keep. |
 | **Markers** | The icons you put on comments (⭐ Important, 🔍 To review…), each with a name, a color (the color of the areas it marks) and what it means. The AIs read the meanings in `workspace/markers.json`. See [Files and editor](files-and-editor.md#comments). |
-| **Themes** | Moki's palette and appearance, plus independent themes for terminals and documents. |
+| **Themes** | The look of Moki, like Obsidian's Appearance: palette and mode, an accent colour of your own, terminal and document themes, your own CSS themes and snippets, fonts, text size and zoom. See [Themes](#themes). |
 | **Routines and notifications** | Scheduled project checks, completed analyses awaiting review, execution history and workspace preferences. |
+
+### Themes
+
+Each line is one setting, with its control on the right:
+
+| Setting | What it does |
+|---|---|
+| **Appearance** | Moki's palette, light/dark/system, and the terminal and document themes. |
+| **Accent colour** | One of the palette's colours or any colour you pick; ↺ goes back to the palette's. |
+| **Theme** | A `.css` file of `<workspace>/.moki/themes`, applied over Moki. The folder icon opens it, the reload icon reads it again. |
+| **CSS snippets** | Each `.css` of `<workspace>/.moki/snippets` with a switch; several can be on. |
+| **Fonts** | Interface, text and code fonts (your installed fonts are suggested) and the text size of documents. |
+| **Zoom** | The whole window, 80% to 150%; also **Ctrl + Shift + scroll**. |
+
+**Restore default** turns all of it off. Themes and snippets belong to the workspace (like an Obsidian vault); the other choices stay on this computer.
 
 ### Routines and notifications
 

@@ -334,6 +334,7 @@ export interface Bridge {
   watch(project: string | null): Promise<boolean>;
   onChanged(callback: (project: string) => void): () => void;
   openLink(url: string): Promise<void>;
+  setZoom?(factor: number): void; // the zoom of this window
   noteAssist?(request: { id: string; helper: NoteHelper; text: string; prefer: string; language: string }): Promise<NoteAssistResult>;
   noteAssistCancel?(id: string): Promise<void>;
   hudsonPlan?(request: { id: string; project: string; prefer: string; language: string }): Promise<HudsonPlan>;
@@ -616,6 +617,9 @@ export const api = {
   unlinkFolder: (project: string, folder: string) => call<ProjectSummary>('unlinkFolder', project, folder),
   makeMainFolder: (project: string, folder: string) => call<ProjectSummary>('makeMainFolder', project, folder),
   openLinkedFolder: (project: string) => call<boolean>('openLinkedFolder', project),
+  appearanceFiles: () => call<{ themes: string[]; snippets: string[] }>('appearanceFiles'),
+  appearanceCss: (kind: 'themes' | 'snippets', name: string) => call<string>('appearanceCss', kind, name),
+  openAppearanceFolder: (kind: 'themes' | 'snippets') => call<boolean>('openAppearanceFolder', kind),
   launch: (req: LaunchRequest) => call<LaunchResult>('launch', req),
   invokeInTerminal: (req: LaunchRequest, terminalId: string) => call<{ prepared: boolean; prompt: string }>('invokeInTerminal', req, terminalId),
   categories: () => call<Category[]>('categories'),

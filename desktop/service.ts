@@ -265,6 +265,7 @@ const AI_CONFIG = ['.claude', '.agents', '.codex', '.gemini', '.cursor', 'CLAUDE
 const backupFilter = (src: string): boolean => basename(src) !== 'node_modules' && !/[\\/]\.claude[\\/]worktrees$/.test(src);
 
 const PROJECTS_TTL_MS = 1500;
+const APPEARANCE_FILE = /^[\w .()-]{1,80}\.css$/i; // a theme or snippet file name (the same rule as theme.ts)
 
 export function createService(root: string, deps: Deps) {
   const conversations = createConversations((dir, id) => deps.chatChanged?.(basename(dir), id));
@@ -1480,6 +1481,26 @@ export function createService(root: string, deps: Deps) {
       const key = (p: string) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
       const running = new Set([...conversations.busyDirs().map((d) => dirname(dirname(d))), ...(deps.terminalWorkspaces?.() ?? [])].map(key));
       return { list: listWorkspaces(root).map((w) => ({ ...w, busy: running.has(key(w.path)) })), active: activeWorkspace(root).id };
+    },
+    // Settings › Themes: the .css themes and snippets of the open workspace (<workspace>/.moki/themes, /snippets),
+    // like an Obsidian vault's. Only names of .css files in those folders are read; a file is at most 512 KB.
+    appearanceFiles: () => {
+      const list = (kind: string) => { const dir = join(workspaceDir(root), '.moki', kind); try { return readdirSync(dir).filter((f) => APPEARANCE_FILE.test(f) && statSync(join(dir, f)).isFile()).sort((a, b) => a.localeCompare(b)); } catch { return []; } };
+      return { themes: list('themes'), snippets: list('snippets') };
+    },
+    appearanceCss: (kind: unknown, name: unknown) => {
+      if ((kind !== 'themes' && kind !== 'snippets') || typeof name !== 'string' || !APPEARANCE_FILE.test(name)) throw new ServiceError('Unknown theme file.');
+      const file = join(workspaceDir(root), '.moki', kind, name);
+      if (!existsSync(file)) return '';
+      if (statSync(file).size > 512 * 1024) throw new ServiceError(`${name} is larger than 512 KB.`);
+      return readFileSync(file, 'utf8');
+    },
+    openAppearanceFolder: (kind: unknown) => {
+      if (kind !== 'themes' && kind !== 'snippets') throw new ServiceError('Unknown folder.');
+      const dir = join(workspaceDir(root), '.moki', kind);
+      mkdirSync(dir, { recursive: true });
+      deps.openFolder(dir);
+      return true;
     },
     selectWorkspace: (id: unknown) => useWorkspace(failing(() => setActiveWorkspace(root, String(id)))),
     // Where a new workspace goes: a folder chosen in the native dialog (its parent).

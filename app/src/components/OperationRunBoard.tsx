@@ -7,11 +7,15 @@
 // card shows its role, how long it has been running and its last sign of life
 // ("no signal" after 10 min), and an icon that shows its terminal.
 
-import type { CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { OperationRun, OperationRunStep, OperationVisit, ToolInfo } from '../api';
 import { t } from '../i18n';
 import { IconTerminal } from './Icons';
 import { arrowPath, CARD_W, cardHeight, LANE_HEAD } from './opsBoard';
+import { BoardZoomControls, useBoardZoom } from './boardZoom';
+import { recall, remember } from '../prefs';
+
+const RUN_BOARD_MIN = 160;
 
 export type CardState = OperationVisit['status'] | 'asking' | 'pending' | 'skipped';
 
@@ -60,10 +64,27 @@ export function OperationRunBoard({ run, tools, selected, onSelect, onTerminal }
     return from ? [`${from.step}>${v.step}`] : [];
   }));
   const label = (id: string) => tools.find((x) => x.id === id)?.label.replace(/ \(.*\)$/, '') ?? id;
+  // Zoom and height, as on the builder's board (remembered per operation): the height until dragged fits the flow.
+  const scroller = useRef<HTMLDivElement>(null);
+  const { zoom, setZoom, fit } = useBoardZoom(run.operation.id, scroller, { width, height });
+  const heightKey = `qa-ops-run-h:${run.operation.id}`;
+  const [boxH, setBoxH] = useState(() => Number(recall(heightKey)) || 0);
+  const shownH = boxH || Math.min(Math.round(height * zoom) + 18, Math.round(window.innerHeight * 0.6));
+  const resize = (h: number) => { const next = Math.max(RUN_BOARD_MIN, Math.round(h)); setBoxH(next); remember(heightKey, String(next)); };
+  const startSplit = (e: ReactPointerEvent) => {
+    e.preventDefault();
+    const start = { y: e.clientY, h: shownH };
+    document.body.classList.add('resizing-rows');
+    const move = (m: PointerEvent) => resize(start.h + m.clientY - start.y);
+    const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); document.body.classList.remove('resizing-rows'); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', stop);
+  };
 
   return (
-    <div className="ops-board-scroll ops-run-board">
-      <div className="ops-board" style={{ width, height }}>
+    <div className="ops-run-board-wrap">
+    <div className="ops-board-frame">
+    <div className="ops-board-scroll ops-run-board" ref={scroller} style={{ height: shownH }}>
+      <div className="ops-board" style={{ width, height, zoom }}>
         {lanes.map((lane, i) => {
           const left = lanes.slice(0, i).reduce((sum, l) => sum + l.width, 0);
           return (
@@ -129,6 +150,14 @@ export function OperationRunBoard({ run, tools, selected, onSelect, onTerminal }
           );
         })}
       </div>
+    </div>
+    <BoardZoomControls zoom={zoom} setZoom={setZoom} fit={fit} />
+    </div>
+    <div className="ops-splitter" role="separator" aria-orientation="horizontal" aria-label={t('Board height')} tabIndex={0}
+      aria-valuenow={shownH} aria-valuemin={RUN_BOARD_MIN} title={t('Drag to make the board taller or shorter')}
+      onPointerDown={startSplit} onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); resize(shownH + (e.key === 'ArrowDown' ? 40 : -40)); } }}>
+      <span />
+    </div>
     </div>
   );
 }

@@ -73,7 +73,7 @@ export function TerminalView({ id, project, tool, active, onExit, resolveLink, o
       const made = new Terminal({
         cursorBlink: true,
         fontSize: 13,
-        fontFamily: '"Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace',
+        fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || '"Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace', // Settings › Themes › Code font
         scrollback: 3000,
         theme: {
           background: css('--cli-bg'),
