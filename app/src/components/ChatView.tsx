@@ -3,7 +3,7 @@
 // in an answer (presentation, spreadsheet, page) opens over the conversation, in an isolated viewer, by itself when
 // the answer that made it ends. The files an answer names show under it (pictures with a preview), the person's
 // attachments with their message; what the AI is doing shows while it works.
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, CHAT_NAMES, CHAT_TOOLS, type ArtifactStatus, type ChatFile, type ChatState, type ToolInfo } from '../api';
 
 type ChatToolCall = { name: string; summary: string; ok?: boolean };
@@ -20,6 +20,8 @@ import { MarkdownBody } from './MarkdownBody';
 import { flattenTree, useFileMention } from './useFileMention';
 import { AttachmentChips, useAttachments } from './useAttachments';
 import './chat.css';
+// The Interactive Lab (graph and matrix libraries) loads only when an answer has a lab.
+const LabCard = lazy(() => import('../lab/LabView').then((m) => ({ default: m.LabCard })));
 
 const SAFETY_POLL_MS = 2000; // while answering, in case a change notice was missed
 const RENDER_EVERY_MS = 300; // an answer arriving is formatted at most this often
@@ -321,6 +323,7 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
               {message.tools?.length ? <details className="chat-tools"><summary>{t('Tools used')} ({message.tools.length})</summary><ul>{message.tools.map((call, index) => <li key={index}><span aria-hidden="true">{call.ok === false ? '×' : call.ok ? '✓' : '·'}</span> {activity(call)}</li>)}</ul></details> : null}
               {failed.length > 0 && <p className="warn-text small" role="status">{t('{servers} did not answer: this answer was made without its data.', { servers: failed.join(', ') })}</p>}
               {message.error && <p className="error" role="status">{message.error === 'stopped' ? t('Response stopped.') : message.error}</p>}
+              {message.role === 'assistant' && message.labs?.map((lab) => <Suspense key={lab} fallback={null}><LabCard project={project} id={lab} /></Suspense>)}
               {message.role === 'assistant' && !live && (message.text.trim() || written) ? <ChatFiles project={project} conversation={state.record.id} text={`${withoutPictures(message.text)}\n${written}`} onOpen={onLink} /> : null}
               {!live && !busy && (message.role === 'assistant' ? message.text.trim() !== '' || Boolean(message.error) : lastUser && !message.label) && (
                 <div className="chat-actions">

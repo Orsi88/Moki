@@ -37,10 +37,10 @@ Cadastrar uma ferramenta no Moki, em vez de direto na IDE, faz com que os agente
 
 **Pelo app desktop.** O ícone de gato acima de **Nova nota**, na barra fixa, abre **Moki na sua IDE**. Escolha um editor instalado e pressione **Abrir**: o Moki instala ou atualiza a extensão quando necessário confere se o editor realmente lista a extensão, abre a pasta ligada do projeto (ou a pasta do framework) e mostra ali a view do Moki com esse projeto escolhido (`vscode://orsi88.moki/open?project=<id>`, `cursor://…` no Cursor). Uma janela do editor que já estava aberta só carrega uma extensão recém-instalada depois de **Developer: Reload Window**; o diálogo avisa. O X fecha a janela. O mesmo instalador fica em **Configurações › Minhas IAs › Instalar a extensão do Moki e abrir**, no cartão do VS Code, instala a extensão da versão do app (baixada da release e conferida por SHA-256) e abre o VS Code na pasta ligada do projeto. O cartão do Cursor faz o mesmo, marcado como *Não verificado*. O VS Code abre uma pasta em que você ainda não confiou no Modo Restrito, em que a extensão do Moki fica desligada: responda "Sim, confio nos autores" (ou use **Workspaces: Manage Workspace Trust**) e o ícone do Moki aparece na Activity Bar.
 
-**Pela release.** Baixe o [moki-0.8.2.vsix](https://github.com/Orsi88/Moki/releases/download/v0.8.2/moki-0.8.2.vsix) e rode:
+**Pela release.** Baixe o [moki-0.9.0.vsix](https://github.com/Orsi88/Moki/releases/download/v0.9.0/moki-0.9.0.vsix) e rode:
 
 ```bash
-code --install-extension moki-0.8.2.vsix --force
+code --install-extension moki-0.9.0.vsix --force
 ```
 
 **A partir do código.** Na raiz do repositório:
@@ -123,7 +123,8 @@ Enquanto programa ou escreve testes, pergunte em linguagem natural: *"quais regr
 | `moki_search_knowledge` | Linhas que batem com a busca nos arquivos que ela pode ler |
 | `moki_list_resources` / `moki_get_resource` | Referências, e o texto de um arquivo do projeto (o contexto primeiro, depois as outras pastas; um PDF como texto), nota, arquivo compartilhado, agente ou skill |
 | `moki_get_agent` | As instruções de um agente (ler não executa o agente) |
-| `moki_record_learning`, `moki_list_learnings`, `moki_get_evolution`, `moki_propose_version` | O que você ensinou a um agente, skill ou atividade, e as propostas do Mycroft ([Mycroft](mycroft.md)). As únicas ferramentas que escrevem, e só no registro de evolução do Moki: uma proposta espera a sua aprovação no app |
+| `moki_record_learning`, `moki_list_learnings`, `moki_get_evolution`, `moki_propose_version` | O que você ensinou a um agente, skill ou atividade, e as propostas do Mycroft ([Mycroft](mycroft.md)). Escrevem só no registro de evolução do Moki: uma proposta espera a sua aprovação no app |
+| `moki_lab_create`, `moki_lab_get`, `moki_lab_patch` | Laboratórios interativos: um modelo declarativo (entidades, relações, regras, vistas) que o Moki valida e avalia, mostrado no chat como grafo e matriz que você explora e edita. Escrevem só na pasta `.labs/` do projeto; cada mudança é uma nova versão, e uma mudança feita sobre uma versão antiga é recusada como conflito |
 
 ### Iniciar uma atividade em um chat separado
 
