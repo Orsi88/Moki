@@ -195,9 +195,9 @@ test('MCP: initialize, tools/list, tools/call, and every call is logged', async 
   assert.equal(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
   const list = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } };
   assert.deepEqual(list.result.tools.map((t) => t.name), ['moki_get_project', 'moki_list_resources', 'moki_search_knowledge', 'moki_get_resource', 'moki_get_context', 'moki_get_agent',
-    'moki_record_learning', 'moki_list_learnings', 'moki_get_evolution', 'moki_propose_version']);
-  // Only the two evolution tools write, and only to the evolution registry.
-  assert.deepEqual(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['moki_record_learning', 'moki_propose_version']);
+    'moki_record_learning', 'moki_list_learnings', 'moki_get_evolution', 'moki_propose_version', 'moki_lab_create', 'moki_lab_get', 'moki_lab_patch']);
+  // The evolution tools write only to the evolution registry; the lab tools only to the project's .labs/.
+  assert.deepEqual(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['moki_record_learning', 'moki_propose_version', 'moki_lab_create', 'moki_lab_patch']);
   const call = async (name: string, args: object) => ((await handle({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } })) as { result: { content: { text: string }[]; isError: boolean } }).result;
   assert.equal(JSON.parse((await call('moki_get_project', {})).content[0].text).id, 'acme');
   assert.match((await call('moki_search_knowledge', { query: 'renewal' })).content[0].text, /business-rules\.md/);
@@ -220,6 +220,28 @@ test('MCP: initialize, tools/list, tools/call, and every call is logged', async 
   assert.ok(!waiting.isError);
   assert.equal(JSON.parse((await call('moki_list_learnings', {})).content[0].text).waiting.length, 1);
   assert.equal(JSON.parse((await call('moki_get_evolution', { kind: 'skill', name: 'test-design' })).content[0].text).history.active, 0, 'not applied by the AI');
+});
+
+test('MCP: labs are created and changed in the project, tied to the chat, and refused with their issues', async () => {
+  const handle = createHandler(openCompanion(root, 'acme'), '', { chat: 'c-1' });
+  const call = async (name: string, args: object) => ((await handle({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })) as { result: { content: { text: string }[]; isError: boolean } }).result;
+  const made = await call('moki_lab_create', { template: 'fga' });
+  assert.equal(made.isError, false, made.content[0].text);
+  const lab = JSON.parse(made.content[0].text) as { id: string; version: number; results: { allowed: number; error: number }[] };
+  assert.equal(lab.version, 1);
+  assert.equal(lab.results[0].error, 0);
+  assert.ok(existsSync(join(root, 'workspace', 'projects', 'acme', '.labs', lab.id, 'manifest.json')));
+  assert.equal(JSON.parse(readFileSync(join(root, 'workspace', 'projects', 'acme', '.labs', lab.id, 'manifest.json'), 'utf8')).chat, 'c-1');
+  const patched = await call('moki_lab_patch', { id: lab.id, expectedVersion: 1, operations: [{ op: 'remove', kind: 'relation', id: 'zoro-member-devs' }] });
+  assert.equal(JSON.parse(patched.content[0].text).version, 2);
+  const stale = await call('moki_lab_patch', { id: lab.id, expectedVersion: 1, operations: [{ op: 'remove', kind: 'relation', id: 'zoro-member-auditores' }] });
+  assert.ok(stale.isError && /Conflict/.test(stale.content[0].text));
+  const invalid = await call('moki_lab_create', { model: { schemaVersion: 1, title: 'x', adapter: 'authorization', entityTypes: [{ id: 'user' }], relationTypes: [], entities: [{ id: 'a', type: 'ghost' }], relations: [], rules: { types: {} }, views: [] } });
+  assert.ok(invalid.isError && /entities\[0\]\.type: Unknown entity type ghost/.test(invalid.content[0].text), invalid.content[0].text);
+  const got = JSON.parse((await call('moki_lab_get', { id: lab.id, cells: true })).content[0].text) as { results: { cells: Record<string, Record<string, { label: string }>> }[] };
+  assert.equal(got.results[0].cells.zoro.doc_a.label, 'Leitor');
+  // The log keeps a summary of the arguments, not the model.
+  assert.doesNotMatch(readFileSync(openCompanion(root, 'acme').logFile, 'utf8').split('\n').filter(Boolean).at(-1) ?? '', /entityTypes/);
 });
 
 test('MCP: the session is bound to one project, or explains why not', async () => {

@@ -5,7 +5,8 @@
 // (--project, or the folder linked to it: --folder or the current folder) and no
 // tool can change it. The IDE starts the server when its AI needs it and stops it
 // with the session; the Moki desktop app does not have to be open.
-// Usage: node ide/mcp/server.ts [--project <id>] [--folder <path>]
+// Usage: node ide/mcp/server.ts [--project <id>] [--folder <path>] [--chat <conversation>]
+// Three more tools write Interactive Labs to the project's .labs/ folder (scripts/lib/lab).
 // (QA_ROOT and QA_WORKSPACE choose the framework and the workspace, as for the qa command.)
 
 import { join } from 'node:path';
@@ -17,13 +18,21 @@ import { listProjects, projectsDir } from '../../scripts/lib/core.ts';
 import { currentText, itemHistory, learn, listLearnings, originalChanged, pendingProposals, propose } from '../../scripts/lib/evolution.ts';
 import { evolutionItem, versionProblems } from '../../scripts/lib/evolution-check.ts';
 import { activeWorkspace } from '../../desktop/workspaces.ts';
+import { matrixOf, summaryOf, validateLab } from '../../scripts/lib/lab/engine.ts';
+import { errorsOf, LabError, type LabModel } from '../../scripts/lib/lab/model.ts';
+import { applyPatch } from '../../scripts/lib/lab/patch.ts';
+import { createLab, listLabs, readLab, saveLab } from '../../scripts/lib/lab/store.ts';
+import { TEMPLATES } from '../../scripts/lib/lab/templates.ts';
 import { CompanionError, openCompanion, projectsForFolder, type Companion, type ResourceKind } from '../../desktop/companion.ts';
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const KINDS: ResourceKind[] = ['context', 'note', 'file', 'shared', 'agent', 'skill'];
 
 // write: the tool records something (the evolution registry only); the others only read.
-interface Tool { name: string; description: string; inputSchema: Record<string, unknown>; run: (c: Companion, args: Record<string, unknown>) => unknown; write?: boolean }
+// session.chat: the Moki conversation that started this server (--chat), so the labs it makes show in that chat.
+// logged: what the activity log keeps of the arguments (a lab model is too large to log whole).
+interface Session { chat?: string }
+interface Tool { name: string; description: string; inputSchema: Record<string, unknown>; run: (c: Companion, args: Record<string, unknown>, session: Session) => unknown; write?: boolean; logged?: (args: Record<string, unknown>) => unknown }
 
 const object = (properties: Record<string, unknown> = {}, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
@@ -106,7 +115,64 @@ const TOOLS: Tool[] = [
       return { id: proposal.id, waiting: 'The person reviews it in Moki: Settings, the item\'s page. It is not applied until they approve it.' };
     }),
   },
+  {
+    name: 'moki_lab_create',
+    description: 'Create an Interactive Lab in this project: a declarative model (entity types, relation types, entities, relations, rules, views) that Moki validates and evaluates, shown in the chat as a graph and a matrix the person can explore and edit. Start from a template (fga: permission inheritance with users, groups, folders and documents; state-machine: states, events and guards) or send a whole model. Never compute results yourself: Moki\'s engine does, and returns them. Adapters: authorization (rules.types.<type>.<relation> = "direct" | {computed} | {from, relation} | {union} | {intersection} | {exclusion: [base, subtract]}; relations source→target, sourceRelation "member" for group sets; give each relation type a color (#hex) and style dashed when it means membership; a matrix view names every metric in labels, in the person\'s language, e.g. {"can_edit": "Editor"}), state-machine (rules.context flags; transitions with props.event and props.guard). An invalid model is refused with its issues.',
+    inputSchema: object({ template: { type: 'string', enum: Object.keys(TEMPLATES) }, model: { type: 'object', description: 'The whole model (schemaVersion 1) when not using a template.' }, title: { type: 'string', description: 'A title instead of the template\'s.' } }),
+    write: true,
+    logged: (a) => ({ template: a.template, title: a.title, model: a.model ? 'given' : undefined }),
+    run: (c, a, session) => lab(() => {
+      const template = typeof a.template === 'string' ? TEMPLATES[a.template] : undefined;
+      if (a.template !== undefined && !template) throw new LabError(`Unknown template. Use ${Object.keys(TEMPLATES).join(', ')}.`);
+      if (!template && !a.model) throw new LabError('Send a template or a model.');
+      const model = (template ? template.model() : a.model) as LabModel;
+      if (typeof a.title === 'string' && a.title.trim()) model.title = a.title.trim();
+      const manifest = createLab(projectDir(c), model, session.chat);
+      return { ...labAnswer(projectDir(c), manifest.id), shown: 'The lab appears in the chat under your answer.' };
+    }),
+  },
+  {
+    name: 'moki_lab_get',
+    description: 'Without id: the labs of this project (id, title, adapter, version). With id: the lab\'s model, its version (send it back as expectedVersion to change it), its issues and the results Moki computed for each matrix view (counts, and the cells when cells is true).',
+    inputSchema: object({ id: { type: 'string' }, cells: { type: 'boolean' } }),
+    run: (c, a) => lab(() => typeof a.id === 'string' ? { ...labAnswer(projectDir(c), a.id, a.cells === true), model: readLab(projectDir(c), a.id).model } : { labs: listLabs(projectDir(c)) }),
+  },
+  {
+    name: 'moki_lab_patch',
+    description: 'Change a lab with operations, without rebuilding it: {op:"add", kind, value} | {op:"update", kind, id, value} | {op:"remove", kind, id, cascade?} | {op:"setRules", value} | {op:"set", field:"title"|"description", value}; kind is entity, relation, entityType, relationType or view. expectedVersion is the version you read (moki_lab_get); a newer one is a conflict: read again. Removing something others depend on needs cascade: true. All operations apply together or none; the result is validated and saved as a new version (the person can go back to any version).',
+    inputSchema: object({ id: { type: 'string' }, expectedVersion: { type: 'number' }, operations: { type: 'array', items: { type: 'object' } }, note: { type: 'string', description: 'What changed, in a few words (shown in the history).' } }, ['id', 'expectedVersion', 'operations']),
+    write: true,
+    logged: (a) => ({ id: a.id, expectedVersion: a.expectedVersion, operations: Array.isArray(a.operations) ? a.operations.length : 0, note: a.note }),
+    run: (c, a) => lab(() => {
+      const dir = projectDir(c), id = String(a.id);
+      const next = applyPatch(readLab(dir, id).model, a.operations);
+      saveLab(dir, id, next, Number(a.expectedVersion), typeof a.note === 'string' && a.note.trim() ? a.note : 'changed by the AI');
+      return labAnswer(dir, id);
+    }),
+  },
 ];
+
+const projectDir = (c: Companion) => join(projectsDir(c.root), c.project);
+// What the AI gets back: version, issues and the computed results (counts; the cells when asked).
+function labAnswer(dir: string, id: string, cells = false) {
+  const { manifest, model } = readLab(dir, id);
+  const issues = validateLab(model).issues;
+  const results = model.views.filter((v) => v.kind === 'matrix').map((v) => {
+    const r = matrixOf(model, v.id);
+    return { ...summaryOf(r), ...(cells ? { cells: Object.fromEntries(r.rows.map((row) => [row.id, Object.fromEntries(r.columns.map((col) => [col.id, r.cells[row.id][col.id]]))])) } : {}) };
+  });
+  return { id, title: manifest.title, adapter: manifest.adapter, version: manifest.version, issues, results };
+}
+// A lab refusal reaches the AI with its issues (what to fix).
+function lab<T>(work: () => T): T {
+  try { return work(); } catch (e) {
+    if (e instanceof LabError) {
+      const list = errorsOf(e.issues).slice(0, 20).map((i) => `- ${i.path}: ${i.message}`).join('\n');
+      throw new CompanionError(list ? `${e.message}\n${list}` : e.message);
+    }
+    throw e;
+  }
+}
 
 // The evolution registry's refusals reach the AI as they are (what to fix), not as "could not read".
 function evolution<T>(work: () => T): T {
@@ -117,7 +183,7 @@ const readText = (file: string) => readFileSync(file, 'utf8');
 type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 
 // One JSON-RPC message in, its reply out (null for notifications).
-export function createHandler(companion: Companion | null, unbound: string) {
+export function createHandler(companion: Companion | null, unbound: string, session: Session = {}) {
   return async (msg: Message): Promise<Record<string, unknown> | null> => {
     const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id ?? null, result });
     const error = (code: number, message: string) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code, message } });
@@ -145,11 +211,11 @@ export function createHandler(companion: Companion | null, unbound: string) {
         const text = (t: string, isError = false) => reply({ content: [{ type: 'text', text: t }], isError });
         if (!companion) return text(unbound, true);
         try {
-          const value = await tool.run(companion, args);
-          companion.log(name, { args });
+          const value = await tool.run(companion, args, session);
+          companion.log(name, { args: tool.logged ? tool.logged(args) : args });
           return text(JSON.stringify(value, null, 2));
         } catch (e) {
-          companion.log(name, { args, error: e instanceof Error ? e.message : String(e) });
+          companion.log(name, { args: tool.logged ? tool.logged(args) : args, error: e instanceof Error ? e.message : String(e) });
           if (e instanceof CompanionError) return text(e.message, true);
           return text('Moki could not read this.', true);
         }
@@ -176,10 +242,10 @@ export function bindProject(root: string, args: { project?: unknown; folder?: un
 }
 
 function main(): void {
-  const args = parseArgs(process.argv.slice(2)) as { project?: unknown; folder?: unknown };
+  const args = parseArgs(process.argv.slice(2)) as { project?: unknown; folder?: unknown; chat?: unknown };
   if (!process.env.QA_WORKSPACE) setWorkspaceDir(ROOT, activeWorkspace(ROOT).path);
   const { project, reason } = bindProject(ROOT, args, process.cwd());
-  const handle = createHandler(project ? openCompanion(ROOT, project) : null, reason);
+  const handle = createHandler(project ? openCompanion(ROOT, project) : null, reason, typeof args.chat === 'string' && /^[\w.-]{1,120}$/.test(args.chat) ? { chat: args.chat } : {});
   // stdout carries only protocol messages: one JSON object per line.
   const rl = createInterface({ input: process.stdin });
   let chain = Promise.resolve();

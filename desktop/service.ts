@@ -77,6 +77,8 @@ import { probeServer, callTool, type ProbeResult } from './mcp-probe.ts';
 import { archiveRoutine, decideProposal, deleteRoutine, dismissVisibleNotes, duplicateRoutine, notesOf, readNotes, runRoutine, runningRoutines, saveRoutine as saveRoutineOf, saveSettings as saveRoutineSettings, setEnabled, settingsOf, syncExecutions, systemNotesOf, tick, type RunHooks } from './routine-runner.ts';
 import { listExecutions, listProposals, listRoutineFiles, readReport, readRoutine, type UpdateReport } from '../scripts/lib/routines.ts';
 import { ensureMarkers, saveMarkers } from '../scripts/lib/markers.ts';
+import { listLabs, listVersions, readLab, readLabState, restoreLab, saveLab, writeLabState } from '../scripts/lib/lab/store.ts';
+import { validateLab } from '../scripts/lib/lab/engine.ts';
 import { AGENT_AIS, GEMINI_AGENT_MARK, cleanContract, duplicateAgent, geminiAgent, isUsableAgent, libraryAgentText, libraryDir, listAgents, listCategories, parseAgent, syncGeminiAgents, validateAgent, validateContract, withContract, withProfile, withSkills, type Agent, type AgentContract } from '../scripts/lib/agents.ts';
 
 export class ServiceError extends Error {}
@@ -1067,8 +1069,12 @@ export function createService(root: string, deps: Deps) {
   const usersOf = (s: McpServer): string[] => (s.enabled ? listProjects(root).filter((p) => appliesTo(s, p)) : []);
 
   // Moki's own read-only server (ide/mcp/server.ts), bound to the project; the installed app runs its bundle (QA_MCP_SERVER).
-  const generated = (project: string, servers: McpServer[]): GeneratedEntry[] =>
-    generatedEntries(mokiServer(project, root, process.env.QA_MCP_SERVER || join(root, 'ide', 'mcp', 'server.ts'), which('node')), servers);
+  // chat: the Moki conversation the server works for (its labs show there).
+  const generated = (project: string, servers: McpServer[], chat?: string): GeneratedEntry[] => {
+    const moki = mokiServer(project, root, process.env.QA_MCP_SERVER || join(root, 'ide', 'mcp', 'server.ts'), which('node'));
+    if (chat) moki.args.push('--chat', chat);
+    return generatedEntries(moki, servers);
+  };
 
   // One agent file, in Gemini's shape, next to the Claude one. A file the person wrote under the same name stays.
   const writeGeminiCopy = (dir: string, source: string): void => {
@@ -1105,9 +1111,10 @@ export function createService(root: string, deps: Deps) {
   // Claude Code gets --mcp-config (a file in workspace/temporary/). Codex gets -c overrides and its home config stays.
   // Cursor, Gemini and Antigravity open in the Moki folder, so their file there is rewritten (the person's entries stay)
   // and holds the last project started in that tool.
-  function mcpLaunch(tool: ToolKey, project: string, servers: McpServer[] = enabledServers(project, root), scratch = join(root, 'workspace', 'temporary')): string[] {
+  // chat (Claude and Codex, whose config is per process): the conversation, for the labs the AI makes in it.
+  function mcpLaunch(tool: ToolKey, project: string, servers: McpServer[] = enabledServers(project, root), scratch = join(root, 'workspace', 'temporary'), chat?: string): string[] {
     try { mirrorProjectSkills(project, root); } catch (e) { mcpLog({ action: 'skills', project, error: e instanceof Error ? e.message : String(e) }); }
-    const entries = generated(project, servers);
+    const entries = generated(project, servers, tool === 'claude' || tool === 'codex' ? chat : undefined);
     if (tool === 'claude') {
       const dir = scratch;
       mkdirSync(dir, { recursive: true });
@@ -3596,7 +3603,7 @@ export function createService(root: string, deps: Deps) {
       mkdirSync(tmp, { recursive: true });
       const contextFile = join(tmp, `chat-${id}-${stamp()}-${randomBytes(3).toString('hex')}.md`);
       writeFileSync(contextFile, `${context}\n`, 'utf8');
-      const mcp = mcpLaunch(tool, id, enabledServers(id, root), tmp);
+      const mcp = mcpLaunch(tool, id, enabledServers(id, root), tmp, typeof conversation === 'string' && /^[\w-]{1,80}$/.test(conversation) ? conversation : undefined);
       return { contextFile, extra: [...pluginArgs(tool, root, summary.plugins), ...mcp], scratch: [contextFile, ...(mcp[0] === '--mcp-config' && mcp[1] ? [mcp[1]] : [])] };
     },
     chats: (project: unknown): ChatSummary[] => listChats(projectDir(project)),
@@ -3619,6 +3626,27 @@ export function createService(root: string, deps: Deps) {
     },
     hideArtifact: (project: unknown) => { deps.artifactViewer?.hide(projectDir(project)); return true; },
     reloadArtifact: (project: unknown) => { deps.artifactViewer?.reload(projectDir(project)); return true; },
+    // Interactive Labs (scripts/lib/lab): the chat card and the expanded editor read and save them here; the engine
+    // runs in the app. Every save names the version it started from (a newer one is a conflict).
+    labOpen: (project: unknown, id: unknown) => {
+      const dir = projectDir(project);
+      return failing(() => {
+        const { manifest, model } = readLab(dir, String(id));
+        return { manifest, model, issues: validateLab(model).issues, state: readLabState(dir, String(id)), versions: listVersions(dir, String(id)) };
+      });
+    },
+    labSave: (project: unknown, id: unknown, model: unknown, expectedVersion: unknown, note?: unknown) => {
+      const dir = projectDir(project);
+      return failing(() => saveLab(dir, String(id), model, Number(expectedVersion), typeof note === 'string' && note.trim() ? note : 'edited'));
+    },
+    labRestore: (project: unknown, id: unknown, version: unknown, expectedVersion: unknown) => {
+      const dir = projectDir(project);
+      return failing(() => restoreLab(dir, String(id), Number(version), Number(expectedVersion)));
+    },
+    labSetState: (project: unknown, id: unknown, state: unknown) => {
+      const dir = projectDir(project);
+      failing(() => writeLabState(dir, String(id), state)); return true;
+    },
     chatState: (project: unknown, id: unknown) => {
       const dir = projectDir(project);
       if (typeof id !== 'string') throw new ServiceError('Unknown conversation.');
@@ -3653,6 +3681,14 @@ export function createService(root: string, deps: Deps) {
         // server sets it in its own entry when it needs it (scripts/lib/mcp.ts).
         env: { ...process.env, ...(deps.chatCommand ? { ELECTRON_RUN_AS_NODE: '1' } : {}), QA_ROOT: root, QA_WORKSPACE: workspace, CLAUDE_CODE_ARTIFACT_AUTO_OPEN: '0' },
         sessionId: record.sessionId, onEvent: (event) => {
+          // The labs this conversation's AI created during this answer (moki_lab_create with --chat) show under it.
+          if (event.kind === 'tool-done' || event.kind === 'turn-end') {
+            const answer = record.messages.at(-1);
+            if (answer?.role === 'assistant') try {
+              const labs = listLabs(dir).filter((l) => l.chat === record.id && l.created >= answer.at).sort((a, b) => a.created.localeCompare(b.created)).map((l) => l.id);
+              if (labs.length) answer.labs = labs;
+            } catch { /* a broken .labs folder does not stop the chat */ }
+          }
           if (event.kind === 'turn-end' && record.tool === 'codex') {
             const answer = record.messages.at(-1);
             if (answer?.role === 'assistant') {

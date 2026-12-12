@@ -17,7 +17,8 @@ const TRANSCRIPT_LIMIT = 60_000; // characters of the conversation carried into 
 export interface ChatToolCall { name: string; summary: string; ok?: boolean }
 // label: a request Moki wrote (Call… › In the chat), named by what was called; the chat shows it folded under the label.
 // attachments: files of the project (paths in it) the person added to the message, shown with it.
-export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: string; tools?: ChatToolCall[]; error?: string; label?: string; attachments?: string[] }
+// labs: the Interactive Labs (ids in the project's .labs/) the AI created in this answer, shown under it.
+export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: string; tools?: ChatToolCall[]; error?: string; label?: string; attachments?: string[]; labs?: string[] }
 export interface ChatRecord { id: string; tool: ChatTool; model?: string; sessionId?: string; title: string; created: string; updated: string; messages: ChatMessage[] }
 export interface ChatSummary { id: string; tool: ChatTool; title: string; updated: string }
 
@@ -63,7 +64,7 @@ function valid(data: unknown, id: string): ChatRecord | null {
     || typeof r.title !== 'string' || typeof r.created !== 'string' || typeof r.updated !== 'string'
     || r.model !== undefined && !isChatModel(r.model)) return null;
   if (!r.messages.every((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && typeof m.at === 'string'
-    && (m.error === undefined || typeof m.error === 'string') && (m.label === undefined || typeof m.label === 'string') && (m.attachments === undefined || Array.isArray(m.attachments) && m.attachments.every((a) => typeof a === 'string')) && (m.tools === undefined || Array.isArray(m.tools)
+    && (m.error === undefined || typeof m.error === 'string') && (m.label === undefined || typeof m.label === 'string') && (m.attachments === undefined || Array.isArray(m.attachments) && m.attachments.every((a) => typeof a === 'string')) && (m.labs === undefined || Array.isArray(m.labs) && m.labs.every((a) => typeof a === 'string')) && (m.tools === undefined || Array.isArray(m.tools)
       && m.tools.every((t) => t && typeof t.name === 'string' && typeof t.summary === 'string' && (t.ok === undefined || typeof t.ok === 'boolean'))))) return null;
   const messages = r.messages;
   return { id, tool: r.tool, ...(r.model ? { model: r.model } : {}), ...(typeof r.sessionId === 'string' && r.sessionId ? { sessionId: r.sessionId } : {}), title: String(r.title ?? ''),
