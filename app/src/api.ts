@@ -5,6 +5,10 @@ import type { DiagramKind, DiagramSettings, DiagramRenderResult, DiagramAnchor, 
 export type { DiagramKind, DiagramSettings, DiagramRenderResult, DiagramAnchor, DiagramComment, DiagramCommentChange, DiagramViewState } from '../../scripts/lib/diagram-types.ts';
 import type { WordDocument, WordChange, WorkbookInfo, SheetChange, DeckNotes, SlideChange } from '../../scripts/lib/office-types.ts';
 import type { Marker } from '../../scripts/lib/marker-labels.ts';
+import type { Issue, LabModel } from '../../scripts/lib/lab/model.ts';
+import type { LabManifest } from '../../scripts/lib/lab/store.ts';
+export type { LabManifest };
+export interface LabOpen { manifest: LabManifest; model: LabModel; issues: Issue[]; state: Record<string, unknown>; versions: { version: number; at: string; note: string }[] }
 export type { Marker } from '../../scripts/lib/marker-labels.ts';
 // Client for the desktop app's main process (see desktop/preload.ts and
 // desktop/service.ts). Every call goes through one validated IPC channel.
@@ -253,7 +257,7 @@ export const DOCUMENT_FONTS = ['Calibri', 'Arial', 'Segoe UI', 'Helvetica', 'Ver
 export interface LaunchRequest { project: string; activity: string; tool: string; files: string[]; note: string; language: string; run?: string; agent?: string; skill?: string; exclude?: string[]; trackingId?: string; context?: string[] }
 export interface LaunchResult { opened: boolean; message?: string; copied?: boolean; prompt: string; upload?: string[]; bundleReady?: boolean; terminal?: TerminalRef }
 export interface TerminalRef { id: string; title: string; tool?: string }
-export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: string; tools?: { name: string; summary: string; ok?: boolean }[]; error?: string; label?: string; attachments?: string[] }
+export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: string; tools?: { name: string; summary: string; ok?: boolean }[]; error?: string; label?: string; attachments?: string[]; labs?: string[] }
 // A file named in a chat (desktop/chat-files.ts): its path in the project and whether it can be opened.
 export interface ChatFile { ref: string; path: string; name: string; status: 'ok' | 'missing' | 'other-project' | 'outside'; image: boolean }
 export interface ChatRecord { id: string; tool: string; model?: string; sessionId?: string; title: string; created: string; updated: string; messages: ChatMessage[] }
@@ -455,6 +459,10 @@ export const api = {
   onChatShortcut: (callback: (key: 'chat' | 'call') => void) => window.qa?.onChatShortcut?.(callback) ?? (() => {}),
   chats: (project: string) => call<{ id: string; tool: string; title: string; updated: string }[]>('chats', project),
   chatState: (project: string, id: string) => call<ChatState>('chatState', project, id),
+  labOpen: (project: string, id: string) => call<LabOpen>('labOpen', project, id),
+  labSave: (project: string, id: string, model: LabModel, expectedVersion: number, note?: string) => call<LabManifest>('labSave', project, id, model, expectedVersion, note),
+  labRestore: (project: string, id: string, version: number, expectedVersion: number) => call<LabManifest>('labRestore', project, id, version, expectedVersion),
+  labSetState: (project: string, id: string, state: Record<string, unknown>) => call<boolean>('labSetState', project, id, state),
   chatSend: (project: string, id: string | undefined, tool: string, text: string, language: string, label?: string, attachments?: string[], model?: string) => call<ChatState>('chatSend', project, id, tool, text, language, label, attachments, model),
   chatModels: (tool: string) => call<{ id: string; label: string }[]>('chatModels', tool),
   chatModel: (project: string, id: string, model: string) => call<ChatState>('chatModel', project, id, model),

@@ -35,10 +35,10 @@ Registering a tool in Moki instead of directly in the IDE means the agents, the 
 
 **From the desktop app.** The cat icon above **New note** on the fixed rail opens **Moki in your IDE**. Choose an installed editor and press **Open**: Moki installs or updates its extension only when needed, checks that the editor really lists it, then opens the project’s linked folder (or the framework folder) and shows Moki’s view there with that project chosen (`vscode://orsi88.moki/open?project=<id>`, `cursor://…` in Cursor). A window of the editor that was already open loads a newly installed extension only after **Developer: Reload Window**; the dialog says so. Close with the X. The same installer is available in **Settings › My AIs › Install the Moki extension and open** on the VS Code card installs the extension of the app's version (downloaded from its release and checked by SHA-256) and opens VS Code on the project's linked folder. The Cursor card does the same, marked *Not verified*. VS Code opens a folder you have not trusted yet in Restricted Mode, where the Moki extension stays off: answer "Yes, I trust the authors" (or run **Workspaces: Manage Workspace Trust**) and the Moki icon appears in the Activity Bar.
 
-**From the release.** Download [moki-0.8.2.vsix](https://github.com/Orsi88/Moki/releases/download/v0.8.2/moki-0.8.2.vsix), then:
+**From the release.** Download [moki-0.9.0.vsix](https://github.com/Orsi88/Moki/releases/download/v0.9.0/moki-0.9.0.vsix), then:
 
 ```bash
-code --install-extension moki-0.8.2.vsix --force
+code --install-extension moki-0.9.0.vsix --force
 ```
 
 **From the source.** From the repository root:
@@ -121,7 +121,8 @@ While you code or write tests, ask in plain language: *"which business rules app
 | `moki_search_knowledge` | Matching lines across the files it may read |
 | `moki_list_resources` / `moki_get_resource` | References, and the text of one project file (context first, then the other folders; a PDF as its text), note, shared file, agent or skill |
 | `moki_get_agent` | An agent's instructions (reading them does not run the agent) |
-| `moki_record_learning`, `moki_list_learnings`, `moki_get_evolution`, `moki_propose_version` | What you taught an agent, skill or activity, and Mycroft's proposals ([Mycroft](mycroft.md)). The only tools that write, and only to Moki's evolution registry: a proposal waits for your approval in the app |
+| `moki_record_learning`, `moki_list_learnings`, `moki_get_evolution`, `moki_propose_version` | What you taught an agent, skill or activity, and Mycroft's proposals ([Mycroft](mycroft.md)). They write only to Moki's evolution registry: a proposal waits for your approval in the app |
+| `moki_lab_create`, `moki_lab_get`, `moki_lab_patch` | Interactive Labs: a declarative model (entities, relations, rules, views) that Moki validates and evaluates, shown in the chat as a graph and a matrix you explore and edit. They write only to the project's `.labs/` folder; every change is a new version, and a change from an older version is refused as a conflict |
 
 ### Start an activity in a separate chat
 
