@@ -16,6 +16,7 @@ import type { TipTapHandle } from './TipTapEditor';
 interface Props {
   text: string; // the file's text (the tab's draft)
   path: string;
+  project?: string | null; // pasted pictures become files beside the document
   onChange: (text: string) => void; // typing
   onCommit: (text: string) => void; // a comment changed: save the file with this text
   hidden?: boolean; // the column is closed: marks on the text's edge instead
@@ -27,7 +28,7 @@ interface Props {
 const markOf = (body: HTMLElement, id: string) => body.querySelector<HTMLElement>(`span[data-md-comment="${id}"]`);
 const now = () => new Date().toISOString();
 
-export function CommentedEditor({ text, path, onChange, onCommit, hidden = false, onShow, saving = false, onLink }: Props) {
+export function CommentedEditor({ text, path, project = null, onChange, onCommit, hidden = false, onShow, saving = false, onLink }: Props) {
   const comments = useMemo(() => readComments(text).comments, [text]);
   const editor = useRef<TipTapHandle>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -124,7 +125,7 @@ export function CommentedEditor({ text, path, onChange, onCommit, hidden = false
         setMarking({ from: found.from, to: found.to, left: e.clientX, top: e.clientY });
       }}>
       <style>{colors}</style>
-      <LazyTipTap ref={editor} text={text} path={path} onChange={onChange} onLink={onLink} />
+      <LazyTipTap ref={editor} text={text} path={path} project={project} onChange={onChange} onLink={onLink} />
       <CommentColumn comments={comments} placed={placed} rail={rail} shown={shown} hidden={hidden} onShow={onShow}
         active={active} onActive={setActive} saving={saving} actions={actions} />
       {bubble && <SelectionBubble bubble={bubble} onComment={openComposer}

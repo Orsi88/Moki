@@ -3064,5 +3064,11 @@
   "Add directly": "Añadir directamente",
   "To take it away, remove a relation on a path (the bin).": "Para quitar el acceso, elimina una relación del camino (la papelera).",
   "Remove this relation?": "¿Eliminar esta relación?",
-  "Add this relation?": "¿Añadir esta relación?"
+  "Add this relation?": "¿Añadir esta relación?",
+  "{n} pictures stored inside this document": "{n} imágenes guardadas dentro de este documento",
+  "Move them to files": "Pasarlas a archivos",
+  "They make the file heavy and slow to open. Moved to images/ beside it, they stay in the same place in the document.": "Hacen el archivo pesado y lento de abrir. En archivos de la carpeta images/ a su lado, siguen en el mismo lugar del documento.",
+  "Move its pictures to files": "Pasar sus imágenes a archivos",
+  "No pictures inside this document.": "No hay imágenes dentro de este documento.",
+  "Invalid images.": "Imágenes no válidas."
 }

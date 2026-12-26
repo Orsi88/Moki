@@ -24,18 +24,19 @@ import { MathFormulas } from './MathFormula';
 import { CardFence } from './CardFence';
 import { MokiCodeBlock } from './CodeBlockCard';
 import { IconTrash } from './Icons';
+import { docImagePath, imageRef, imageUrl, storeImage } from '../doc-images';
 
-const IMAGE_MAX = 1200;
 // The menus' props, made once: BubbleMenu answers a changed prop (a new object or function on each render) with a
 // transaction, and the table menu redraws on every transaction, so it fed itself and never stopped.
 const TABLE_MENU = { placement: 'top-start', offset: 8 } as const;
 const LINK_MENU = { placement: 'bottom', offset: 8 } as const;
 const IMAGE_MENU = { placement: 'top', offset: 8 } as const;
-const TYPING_PAUSE = 150; // ms: the markdown is serialized and sent to the owner once typing pauses (a note can hold ~50 images as text)
+const TYPING_PAUSE = 150; // ms: the markdown is serialized and sent to the owner once typing pauses (pictures are files, only their paths are text)
 
 // Any .md opens here: what the editor cannot draw is kept as written (md-raw.ts), and an edit rewrites only the
 // blocks it touched (md-preserve.ts).
-interface Props { text: string; path: string; onChange: (text: string) => void; bar?: boolean; onLink?: (href: string) => void }
+// project: the document's project, so a pasted picture becomes a file beside it (without one it stays inside the text).
+interface Props { text: string; path: string; project?: string | null; onChange: (text: string) => void; bar?: boolean; onLink?: (href: string) => void }
 
 // The Markdown the editor is given for a file's body: comment marks as editor tokens, the front matter kept whole.
 const toEditor = (body: string) => encodeCommentMarks(shieldFrontMatter(body));
@@ -60,38 +61,13 @@ export interface TipTapHandle {
   unmarkComment: (id: string) => void;
 }
 
-// JPEG has no transparency: a clear pixel would be stored as black. Paint white first.
-const imageFile = (file: File): Promise<string> => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onerror = () => reject(reader.error ?? new Error('image'));
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, IMAGE_MAX / Math.max(img.width, img.height, 1));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      }
-      const png = file.type === 'image/jpeg' ? '' : canvas.toDataURL('image/png');
-      resolve(png && png.length < 900_000 ? png : canvas.toDataURL('image/jpeg', 0.85));
-    };
-    img.onerror = () => reject(new Error('image'));
-    img.src = String(reader.result ?? '');
-  };
-  reader.readAsDataURL(file);
-});
-
-const insertImages = async (editor: Editor, files: File[]) => {
+// Each picture is stored beside the document (doc-images.ts), in order; the node keeps the path written in the text.
+const insertImages = async (editor: Editor, files: File[], doc: ImageDoc) => {
   for (const file of files) {
     try {
-      const src = await imageFile(file);
+      const src = await storeImage(file, doc.project, doc.path);
       editor.chain().focus().setImage({ src }).run();
-    } catch { /* a file that is not a readable image is skipped */ }
+    } catch { /* a file that is not a readable image, or that could not be saved, is skipped */ }
   }
 };
 
@@ -99,10 +75,27 @@ const imageFiles = (list: FileList | null | undefined): File[] => [...(list ?? [
 
 // Size and alignment live in the image title, which is only `w=320`, `center` or `right`.
 const LAYOUT_TITLE = /^(?:w=(\d+))?(?: )?(center|right)?$/;
-const MokiImage = TipTapImage.extend({
+// The document the editor shows: its relative pictures are drawn from their files (data-moki-img, filled by
+// doc-images.ts) while the node keeps the path written in the text; data-src carries it through copy and paste.
+interface ImageDoc { project: string | null; path: string }
+const MokiImage = TipTapImage.extend<{ doc: ImageDoc | null } & NonNullable<Parameters<typeof TipTapImage.configure>[0]>>({
+  addOptions() {
+    return { ...this.parent?.(), doc: null } as ReturnType<NonNullable<typeof this.parent>> & { doc: ImageDoc | null };
+  },
   addAttributes() {
+    const doc = this.options.doc;
     return {
       ...this.parent?.(),
+      src: {
+        default: null,
+        parseHTML: (element: HTMLElement) => element.getAttribute('data-src') ?? element.getAttribute('src'),
+        renderHTML: (attributes: { src?: string | null }) => {
+          const rel = doc?.project ? docImagePath(doc.path, attributes.src) : null;
+          if (!rel || !doc?.project) return { src: attributes.src };
+          const ref = imageRef(doc.project, rel);
+          return { src: imageUrl(ref) ?? null, 'data-src': attributes.src, 'data-moki-img': ref, loading: 'lazy', decoding: 'async' };
+        },
+      },
       align: {
         default: null,
         parseHTML: (element: HTMLElement) => element.getAttribute('data-align'),
@@ -374,7 +367,10 @@ interface SlashMenu { from: number; query: string; index: number; top: number; l
 
 const matchesOf = (query: string) => SLASH.filter((c) => fold(`${t(c.label)} ${c.id} ${c.words}`).includes(fold(query)));
 
-export const TipTapEditor = forwardRef<TipTapHandle, Props>(function TipTapEditor({ text, path, onChange, bar = true, onLink }, ref) {
+export const TipTapEditor = forwardRef<TipTapHandle, Props>(function TipTapEditor({ text, path, project = null, onChange, bar = true, onLink }, ref) {
+  // Read by the image node and by pasting; the editor is made again for another path, the project of a path never changes.
+  const [imageDoc] = useState<ImageDoc>(() => ({ project, path }));
+  imageDoc.project = project; imageDoc.path = path;
   // The raw blocks' card words, in the interface language of this render.
   rawWords.kind = (kind) => (kind === 'properties' ? t('Document properties') : kind === 'reference' ? t('Link reference') : kind === 'kept' ? t('Kept as written') : t('HTML'));
   rawWords.hint = t('Kept exactly as written in the file. Edit it as text here.');
@@ -480,6 +476,7 @@ export const TipTapEditor = forwardRef<TipTapHandle, Props>(function TipTapEdito
       TableCell,
       MokiCodeBlock,
       MokiImage.configure({
+        doc: imageDoc,
         allowBase64: true,
         resize: { enabled: true, minWidth: 80, minHeight: 40, alwaysPreserveAspectRatio: true },
       }),
@@ -508,14 +505,14 @@ export const TipTapEditor = forwardRef<TipTapHandle, Props>(function TipTapEdito
         const images = imageFiles(event.clipboardData?.files);
         if (!images.length || !editorRef.current) return false;
         event.preventDefault();
-        void insertImages(editorRef.current, images);
+        void insertImages(editorRef.current, images, imageDoc);
         return true;
       },
       handleDrop(_view, event) {
         const images = imageFiles(event.dataTransfer?.files);
         if (!images.length || !editorRef.current) return false;
         event.preventDefault();
-        void insertImages(editorRef.current, images);
+        void insertImages(editorRef.current, images, imageDoc);
         return true;
       },
       handleKeyDown(_view, event) {
@@ -560,7 +557,7 @@ export const TipTapEditor = forwardRef<TipTapHandle, Props>(function TipTapEdito
     return () => { off(); typing.flush(); };
   }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   useImperativeHandle(ref, () => ({
-    addImages: (files) => { if (editorRef.current) void insertImages(editorRef.current, files.filter((f) => f.type.startsWith('image/'))); },
+    addImages: (files) => { if (editorRef.current) void insertImages(editorRef.current, files.filter((f) => f.type.startsWith('image/')), imageDoc); },
     codeBlock: () => { editorRef.current?.chain().focus().toggleCodeBlock().run(); },
     command: (name) => { if (editorRef.current) applyCommand(editorRef.current, name); },
     isActive: (name) => editorRef.current?.isActive(name) ?? false,
@@ -616,7 +613,7 @@ export const TipTapEditor = forwardRef<TipTapHandle, Props>(function TipTapEdito
   const onImage = useCallback(() => editor?.isActive('image') ?? false, [editor]);
   if (!editor) return null;
   const run = (command: () => boolean) => { command(); };
-  const pickImage = (list: FileList | null) => { void insertImages(editor, imageFiles(list)); if (file.current) file.current.value = ''; };
+  const pickImage = (list: FileList | null) => { void insertImages(editor, imageFiles(list), imageDoc); if (file.current) file.current.value = ''; };
   const slashMatches = slash ? matchesOf(slash.query) : [];
 
   return (

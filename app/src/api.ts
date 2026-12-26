@@ -612,6 +612,11 @@ export const api = {
   copyPath: (project: string, path: string) => call<string>('copyPath', project, path),
   fullPath: (project: string, path: string) => call<string>('fullPath', project, path),
   savePastedImage: (project: string, data: Uint8Array, type: string) => call<string>('savePastedImage', project, data, type),
+  // Pictures of a Markdown document: pasted into images/ beside it (the relative path for its ![](…)), their moki-file://
+  // URLs by ref (app/src/doc-images.ts), and the pictures an older document holds inside it taken out to files.
+  saveDocImage: (project: string, path: string, data: Uint8Array, type: string) => call<string>('saveDocImage', project, path, data, type),
+  docImages: (project: string, refs: string[]) => call<{ urls?: Record<string, string> }>('docImages', project, refs),
+  extractDocImages: (project: string, path: string) => call<{ extracted: number }>('extractDocImages', project, path),
   copyText: (text: string) => call<boolean>('copyText', text),
   openWithApps: (project: string, path: string) => call<OpenWithApps>('openWithApps', project, path),
   openWith: (project: string, path: string, app: string) => call<boolean>('openWith', project, path, app),
