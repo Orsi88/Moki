@@ -305,7 +305,7 @@ export interface GlobalItems {
 }
 export interface GlobalAgentDetail { name: string; description: string; file: string; text: string; html: string; contract?: AgentContract }
 // Status bar (desktop/usage.ts): plan usage of the AI tools and memory of the computer, of Moki and, apart, of each project's terminals.
-export interface PlanUsage { tool: 'claude' | 'codex'; label: string; windows: { label: string; percent: number; resetsAt: number | null }[]; error?: string }
+export interface PlanUsage { tool: 'claude' | 'codex'; label: string; windows: { label: string; percent: number; resetsAt: number | null }[]; state: 'ok' | 'signed-out' | 'expired' | 'unavailable'; error?: string }
 export interface Usage {
   plans: PlanUsage[];
   // bytes is the figure of the bar (kind: 'pss' on Linux, 'private' on Windows, 'rss' elsewhere); rssBytes / appRss are always the RSS.
@@ -431,6 +431,9 @@ export const DELIVERABLE_LANGUAGES = ['English', 'Portuguese (pt-BR)', 'Spanish'
 export interface UpdateInfo { current: string; latest: string; newer: boolean; page: string; installable: boolean }
 export interface AiAccount { id: string; name: string; email: string; signedIn: boolean; active: boolean; hidden: boolean }
 export interface AiAccounts { tool: string; label: string; accounts: AiAccount[] }
+// desktop/ai-accounts.ts: asked to the tool itself; login is there while a sign-in runs (url: the sign-in page, once known).
+export type AuthState = 'signed-in' | 'signed-out' | 'expired' | 'unavailable';
+export interface AuthStatus { state: AuthState; checkedAt: number; login?: { url: string } }
 
 // Evolution (Mycroft, scripts/lib/evolution.ts): an item's versions, the change waiting for the person, what they taught it.
 export type EvolutionKind = 'agent' | 'skill' | 'activity';
@@ -460,6 +463,10 @@ export const api = {
   useAiAccount: (tool: string, id: string) => call<AiAccounts[]>('useAiAccount', tool, id),
   hideAiAccount: (tool: string, id: string, on: boolean) => call<AiAccounts[]>('hideAiAccount', tool, id, on),
   addAiAccount: (tool: string, name: string) => call<AiAccounts[]>('addAiAccount', tool, name),
+  aiAccountStatus: (tool: string, id: string, refresh = false) => call<AuthStatus>('aiAccountStatus', tool, id, refresh),
+  aiAccountLogin: (tool: string, id: string) => call<{ url: string }>('aiAccountLogin', tool, id),
+  aiAccountLoginCode: (tool: string, id: string, code: string) => call<void>('aiAccountLoginCode', tool, id, code),
+  aiAccountLoginCancel: (tool: string, id: string) => call<void>('aiAccountLoginCancel', tool, id),
   onChatShortcut: (callback: (key: 'chat' | 'call') => void) => window.qa?.onChatShortcut?.(callback) ?? (() => {}),
   chats: (project: string) => call<{ id: string; tool: string; title: string; updated: string }[]>('chats', project),
   chatState: (project: string, id: string) => call<ChatState>('chatState', project, id),
