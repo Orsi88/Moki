@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { ROOT, workspaceDir } from '../scripts/lib/repo.mjs';
 import { TOOLS, isProject, isTool, linkedFolders, projectRepository, projectSummary, projectsDir, which, type ToolKey } from '../scripts/lib/core.ts';
 import { folderArg } from './shell-folder.ts';
-import { callService, createService, servedFile, type CallResult } from './service.ts';
+import { callService, createService, servedFile, servedImages, type CallResult } from './service.ts';
 import { FILE_SCHEME, createFileGrants } from './file-protocol.ts';
 import { PREVIEW_SCHEME, createPreviewGrants } from './html-preview.ts';
 import { watchProject } from './project-watch.ts';
@@ -19,6 +19,7 @@ import { launchInTerminal, launchTool, openFolder } from './launcher.ts';
 import { notebookKey, noteQuery, parseNoteRequest, type NoteRequest } from './notes.ts';
 import { setWorkspaceEnv } from './workspaces.ts';
 import { appChooser } from './open-with.ts';
+import { spawn } from 'node:child_process';
 import { pdfcraftAvailable, runPdfcraft } from './pdfcraft.ts';
 import { createTerminals, shellSpec } from './terminals.ts';
 import { memoryUsage, planUsage, type AppProcessKind, type WindowKind } from './usage.ts';
@@ -117,6 +118,14 @@ const service = createService(ROOT, {
   // A drawing ("Draw") is always written by Moki itself: its shapes are not PdfCraft steps.
   pdfcraft: { available: () => true, run: (steps, root) => (pdfcraftAvailable() && !steps.some((s) => s.tool === 'draw_add') ? runPdfcraft(steps, root) : import('./pdf-local.ts').then((m) => m.runPdfLocal(steps, root))) },
   trash: (path) => shell.trashItem(path),
+  // A verified Moki installer (desktop/app-update.ts), run silently into the same folder; it opens Moki again when done.
+  // Only the installed app updates itself: a checkout (npm run app) is updated with git.
+  ...(app.isPackaged && process.platform === 'win32' ? {
+    runInstaller: (file: string) => {
+      spawn(file, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      setTimeout(() => app.quit(), 300);
+    },
+  } : {}),
   pickFolder: async () => {
     if (!win) return null;
     const r = await dialog.showOpenDialog(win, { title: 'Choose a folder', properties: ['openDirectory', 'createDirectory'] });
@@ -179,6 +188,19 @@ function withFileUrl(sender: WebContents, project: unknown, result: CallResult):
     sender.once('destroyed', () => { granting.delete(sender.id); files.revokeScope(sender.id); previews.revokeScope(sender.id); });
   }
   return { ok: true, value: { ...(result.value as object), url } };
+}
+
+// The pictures of a Markdown view (docImages): each ref the service resolved gets its URL, granted to the window that asked.
+function withImageUrls(sender: WebContents, project: unknown, result: CallResult): CallResult {
+  const found = result.ok ? servedImages(result.value) : undefined;
+  if (!result.ok || !found || typeof project !== 'string') return result;
+  const urls: Record<string, string> = {};
+  for (const [ref, file] of found) { const url = files.grant(sender.id, project, file); if (url) urls[ref] = url; }
+  if (!granting.has(sender.id)) {
+    granting.add(sender.id);
+    sender.once('destroyed', () => { granting.delete(sender.id); files.revokeScope(sender.id); previews.revokeScope(sender.id); });
+  }
+  return { ok: true, value: { urls } };
 }
 
 function isNoteWindow(contents: WebContents): boolean {
@@ -383,7 +405,8 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('qa:call', async (event, method: unknown, args: unknown) => {
       if (!trusted(event) && !(fromSearch(event) && (method === 'searchExpanded' || method === 'tags' || method === 'projects'))) return { ok: false, error: 'Untrusted caller.' };
       const result = await callService(service, method, args);
-      return method === 'readFile' ? withFileUrl(event.sender, Array.isArray(args) ? args[0] : undefined, result) : result;
+      const project = Array.isArray(args) ? args[0] : undefined;
+      return method === 'readFile' ? withFileUrl(event.sender, project, result) : method === 'docImages' ? withImageUrls(event.sender, project, result) : result;
     });
 
     ipcMain.handle('qa:search-window', (event) => { if (trusted(event) && event.sender === win?.webContents) { openSearchWindow(); return true; } return false; });

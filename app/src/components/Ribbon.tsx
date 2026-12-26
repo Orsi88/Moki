@@ -4,8 +4,9 @@
 import type { MouseEvent } from 'react';
 import type { ProjectSummary } from '../api';
 import { t } from '../i18n';
-import { IconChat, IconFolder, IconHome, IconLink, IconMoki, IconNotePlus, IconPanel, IconPlay, IconRefresh, IconSearch, IconSettings, IconTerminal } from './Icons';
+import { IconChat, IconFolder, IconHome, IconLink, IconMoki, IconNotePlus, IconPanel, IconPlay, IconSearch, IconSettings, IconTerminal } from './Icons';
 import { NotificationBell } from './NotificationBell';
+import { UpdateButton } from './UpdateButton';
 
 interface Props {
   settingsOn: boolean;
@@ -19,7 +20,6 @@ interface Props {
   onChat?: () => void;
   onFolder?: () => void;
   onLink?: () => void;
-  onRefresh?: () => void;
   onPanel?: () => void;
   sidebarCollapsed?: boolean;
   searchOn?: boolean;
@@ -27,7 +27,7 @@ interface Props {
   onOpenRoutine?: (tab?: 'agents' | 'skills' | 'activities') => void; // the routines tab, or the tab of an item Mycroft proposes a change to
 }
 
-export function Ribbon({ settingsOn, onHome, onSettings, onNewNote, onIde, project, onPlay, onTerminal, onChat, onFolder, onLink, onRefresh, onPanel, sidebarCollapsed = false, searchOn = false, onSearch, onOpenRoutine }: Props) {
+export function Ribbon({ settingsOn, onHome, onSettings, onNewNote, onIde, project, onPlay, onTerminal, onChat, onFolder, onLink, onPanel, sidebarCollapsed = false, searchOn = false, onSearch, onOpenRoutine }: Props) {
   const ready = Boolean(project);
   return (
     <nav className="ribbon" aria-label={t('Actions')}>
@@ -41,7 +41,8 @@ export function Ribbon({ settingsOn, onHome, onSettings, onNewNote, onIde, proje
         title={project?.repository ? t('Linked folder: {folder} (click to link another)', { folder: project.repository }) : t('Link a folder of this computer to the project')}><IconLink size={19} /></button>
       <button type="button" className={`icon-btn${settingsOn ? ' on' : ''}`} onClick={onSettings} title={t('Settings')}><IconSettings size={19} /></button>
       {onOpenRoutine && <NotificationBell onOpenRoutine={() => onOpenRoutine()} onOpenSettings={(tab) => onOpenRoutine(tab)} />}
-      <button type="button" className="icon-btn" disabled={!ready} onClick={onRefresh} title={t('Refresh')}><IconRefresh size={19} /></button>
+      {/* Moki's update (the file list refreshes itself; "Refresh" is in its ⋯ menu). */}
+      <UpdateButton />
       <span className="ribbon-spacer" />
       <button type="button" className="icon-btn ribbon-ide" onClick={onIde} title={t('Moki in your IDE')} aria-label={t('Moki in your IDE')}><IconMoki size={20} /></button>
       {/* A loose note: the ribbon's own size, its icon in the accent color so it stands out without a block of color. */}

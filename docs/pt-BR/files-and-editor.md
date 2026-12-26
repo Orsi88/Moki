@@ -11,7 +11,9 @@
 
 ## Markdown: um editor para ler, escrever e comentar
 
-Um `.md` abre num editor formatado ([TipTap](https://tiptap.dev)): títulos, listas, checklists, tabelas, imagens, links, código e diagramas. Ele **salva sozinho** enquanto você digita.
+Um `.md` abre num editor formatado ([TipTap](https://tiptap.dev)): títulos, listas, checklists, tabelas, imagens, links, código e diagramas. Ele **salva sozinho** enquanto você digita, por um arquivo temporário, então uma queda nunca deixa o arquivo pela metade.
+
+- **Imagens coladas ou soltas** viram arquivos numa pasta `images/` ao lado do documento (o nome se define em [Configurações › Geral](settings.md#geral)), e o documento guarda só o caminho, como `images/print-….png`. Elas aparecem no mesmo lugar, e um documento com cem prints continua leve: cada imagem carrega quando você chega perto dela. Copie a pasta `images/` junto com o documento, ou exporte para PDF para mandar num arquivo só. Um documento de uma versão anterior, com as imagens guardadas dentro do texto, mostra **Passar para arquivos**; um grande demais para abrir oferece **Passar as imagens para arquivos**.
 
 - **Qualquer `.md` é editável**, mesmo um que a IA escreveu com HTML, um bloco de propriedades no topo (`---`), notas de rodapé ou destaques. O que o editor não desenha fica **exatamente como foi escrito** — um bloco vira um cartão que você edita como texto, um trecho no meio da frase vira uma etiqueta — e salvar reescreve só o parágrafo que você mudou.
 - **Digite `/`** para o menu de comandos: títulos, listas, tabela, citação, divisor, link, bloco de código, um **diagrama** Mermaid, um **desenho** Excalidraw, um **gráfico matemático** ou uma **fórmula**.

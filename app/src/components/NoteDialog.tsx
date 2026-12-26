@@ -14,6 +14,7 @@ import { api, type Tag } from '../api';
 import { t } from '../i18n';
 import { isFavorite, looseNotes, noteTitle, removeLooseNote, saveLooseNote, setFavorite, touchNote, type NoteRef } from '../side-menu';
 import { LazyTipTap } from './LazyTipTap';
+import { storeImage } from '../doc-images';
 import { AssistButtons, AssistPanel, useNoteAssist } from './NoteAssist';
 import type { TipTapCommand, TipTapHandle } from './TipTapEditor';
 import { DiagramSourceEditor } from './DiagramSourceEditor';
@@ -44,32 +45,10 @@ interface Props {
   onUseInTerminal?: (path: string) => void; // the saved note, for the AI terminal (main window only: a note window has no terminals)
 }
 
-const IMAGE_MAX = 1200; // px, longest side, before the image goes into the note
-const words = (text: string) => (text.replace(/!\[[^\]]*\]\(data:[^)]*\)/g, ' ').match(/[\p{L}\p{N}]+/gu) ?? []).length;
+const words = (text: string) => (text.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').match(/[\p{L}\p{N}]+/gu) ?? []).length;
 const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 const IMAGE_ICON = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M20.5 16l-5-5-9 8.5" /></svg>;
 
-
-// Images go into the note itself (a data: URL, which the reading view shows), scaled down first.
-function imageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, IMAGE_MAX / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale)); canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (ctx) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); }
-      URL.revokeObjectURL(url);
-      // Photos become JPEG (small); screenshots and transparent images stay PNG unless very large.
-      const png = file.type === 'image/jpeg' ? '' : canvas.toDataURL('image/png');
-      resolve(png && png.length < 900_000 ? png : canvas.toDataURL('image/jpeg', 0.85));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(t('This image could not be read.'))); };
-    img.src = url;
-  });
-}
 
 export function NoteDialog({ project, path, looseId = null, projects = [], floating = false, embedded = false, inline = false, inlineActions, closeLabel, onClose, onSaved, active = true, onMyAis, onLink, onUseInTerminal }: Props) {
   const titleId = useId();
@@ -333,7 +312,7 @@ export function NoteDialog({ project, path, looseId = null, projects = [], float
     setError('');
     try {
       for (const file of images) {
-        const url = await imageToDataUrl(file);
+        const url = await storeImage(file, project, curPath); // a file beside the note once it is one (doc-images.ts)
         const name = (file.name || t('image')).replace(/\.[^.]+$/, '').replace(/[[\]]/g, '');
         insert(`${lineStart() ? '' : '\n'}![${name}](${url})\n`);
       }
@@ -545,7 +524,7 @@ export function NoteDialog({ project, path, looseId = null, projects = [], float
           )
             : (
               <div className="note-visual">
-                <LazyTipTap ref={visual} bar={false} text={text} path={path ?? curPath ?? 'notes/note.md'} onChange={edit} onLink={openReference} />
+                <LazyTipTap ref={visual} bar={false} text={text} path={path ?? curPath ?? 'notes/note.md'} project={project && (path ?? curPath) ? project : null} onChange={edit} onLink={openReference} />
               </div>
             )}
         </div>

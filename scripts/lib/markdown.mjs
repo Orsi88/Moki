@@ -12,7 +12,8 @@ export const escHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 const hide = (text) => text.replace(/\\([!-/:-@[-`{-~])/g, (_, c) => String.fromCharCode(0xe000 + c.charCodeAt(0)));
 const unhide = (html) => html.replace(/[\ue000-\ue07f]/g, (c) => escHtml(String.fromCharCode(c.charCodeAt(0) - 0xe000)));
 
-// Set only while markdownToHtml runs (it is synchronous): turns a relative image path into a data: URI, or null.
+// Set only while markdownToHtml runs (it is synchronous): turns a relative image path into a data: URI, into
+// { ref } (the app draws the picture from its file: an <img> without bytes, data-moki-img = ref), or null.
 let resolveImage = null;
 
 // A formula drawn as MathML (the app, the chat and the PDF's browser draw it without a stylesheet). KaTeX escapes the
@@ -46,7 +47,14 @@ function inlineText(text) {
       const path = src.replace(/&amp;/g, '&');
       const uri = resolveImage?.(path);
       if (!uri) return m;
-      return `![${alt}](${uri}${title ? ` &quot;${title}&quot;` : ''}${Buffer.from(path, 'utf8').toString('hex')})`;
+      const hex = Buffer.from(path, 'utf8').toString('hex');
+      if (typeof uri === 'object') {
+        // No bytes in the page: the app fills src from the file (app/src/doc-images.ts), when it scrolls near.
+        const width = title?.match(/w=(\d+)/)?.[1];
+        const align = title?.match(/(center|right)/)?.[1];
+        return `<img alt="${alt}" data-moki-img="${uri.ref}" loading="lazy" decoding="async"${width ? ` width="${width}"` : ''}${align ? ` data-align="${align}"` : ''} data-ref="${hex}">`;
+      }
+      return `![${alt}](${uri}${title ? ` &quot;${title}&quot;` : ''}${hex})`;
     })
     // Only embedded raster images (Word previews); no remote or file images.
     // A title is only the editor's size and alignment (w=400, center, right), never free text.
@@ -83,10 +91,10 @@ function table(head, rows) {
 
 // Small Markdown subset: headings (# and setext), paragraphs, nested lists, tables,
 // blockquotes, code blocks, horizontal rules. Enough for generated reports.
-// options.image: (src) => data: URI or null, for relative image paths (the desktop app reads them inside the project).
+// options.image: (src) => data: URI, { ref } or null, for relative image paths (the desktop app reads them inside the project).
 // options.comments: draw the commented text (app/src/md-comments.ts) as <mark data-c>; otherwise, as
 // in a generated report, nothing of the comments shows. Their block at the end never shows.
-/** @param {string} md @param {{ image?: ((src: string) => string | null) | null, comments?: boolean }} [options] */
+/** @param {string} md @param {{ image?: ((src: string) => string | { ref: string } | null) | null, comments?: boolean }} [options] */
 export function markdownToHtml(md, { image = null, comments = false } = {}) {
   resolveImage = image;
   // The marks become private-use characters (kept through escaping and inline formatting), then tags.

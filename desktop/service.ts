@@ -77,6 +77,8 @@ import { probeServer, callTool, type ProbeResult } from './mcp-probe.ts';
 import { archiveRoutine, decideProposal, deleteRoutine, dismissVisibleNotes, duplicateRoutine, notesOf, readNotes, runRoutine, runningRoutines, saveRoutine as saveRoutineOf, saveSettings as saveRoutineSettings, setEnabled, settingsOf, syncExecutions, systemNotesOf, tick, type RunHooks } from './routine-runner.ts';
 import { listExecutions, listProposals, listRoutineFiles, readReport, readRoutine, type UpdateReport } from '../scripts/lib/routines.ts';
 import { ensureMarkers, saveMarkers } from '../scripts/lib/markers.ts';
+import { readPreferences, setPreference } from '../scripts/lib/preferences.ts';
+import { checkUpdate, downloadInstaller, type UpdateInfo } from './app-update.ts';
 import { listLabs, listVersions, readLab, readLabState, restoreLab, saveLab, writeLabState } from '../scripts/lib/lab/store.ts';
 import { validateLab } from '../scripts/lib/lab/engine.ts';
 import { AGENT_AIS, GEMINI_AGENT_MARK, cleanContract, duplicateAgent, geminiAgent, isUsableAgent, libraryAgentText, libraryDir, listAgents, listCategories, parseAgent, syncGeminiAgents, validateAgent, validateContract, withContract, withProfile, withSkills, type Agent, type AgentContract } from '../scripts/lib/agents.ts';
@@ -125,6 +127,7 @@ export interface Deps {
   chatCommand?: ChatSessionOptions['command']; // tests replace the AI with a local script
   artifactViewer?: ArtifactViewer; // Claude artifacts opened from a chat answer (desktop app only)
   chatChanged?: (project: string, id: string) => void; // a live conversation changed: the window reads it again
+  runInstaller?: (file: string) => void; // runs a verified Moki installer and closes the app (installed app only; a checkout updates with git)
 }
 
 export interface TreeNode {
@@ -196,6 +199,7 @@ const CONTEXT_FILE = /^context\/[a-z0-9]+(-[a-z0-9]+)*\.md$/;
 const PLAN_FOLDER = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
 
 const TEXT_LIMIT = 2 * 1024 * 1024;
+const EXPORT_IMAGES = 200 * 1024 * 1024; // the pictures a note's PDF may carry in all
 const ATTACHMENT_LIMIT = 25 * 1024 * 1024; // one chat attachment
 const AGENT_TEXT_LIMIT = 8000;
 const MAX_TREE_ENTRIES = 5000;
@@ -227,6 +231,34 @@ const linkedKey = (r: string): string | null => (r.startsWith('@') ? r.split('/'
 const contentFiles = new WeakMap<object, string>();
 const served = (content: FileContent, file: string): FileContent => { contentFiles.set(content, file); return content; };
 export const servedFile = (content: unknown): string | undefined => (typeof content === 'object' && content ? contentFiles.get(content) : undefined);
+// The files behind the pictures of a Markdown view (docImages), by ref, for desktop/main.ts to grant their URLs. Same rule.
+const contentImages = new WeakMap<object, Map<string, string>>();
+// What the UI is told of an update check: never the release's asset list.
+const strip = ({ current, latest, newer, page, installable }: UpdateInfo): UpdateInfo => ({ current, latest, newer, page, installable });
+export const servedImages = (value: unknown): Map<string, string> | undefined => (typeof value === 'object' && value ? contentImages.get(value) : undefined);
+// A picture of a Markdown document names its project and its path in the project (imageLinker); the app sends it back.
+const imageRef = (project: string, rel: string): string => Buffer.from(`${project}\n${rel}`, 'utf8').toString('hex');
+const PASTED_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+// A name for a pasted picture that no file in `folder` has: print-<date and time>[-n].<ext>.
+const printName = (folder: string, ext: string): string => {
+  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+  let name = `print-${stamp}.${ext}`;
+  for (let n = 2; existsSync(join(folder, name)); n++) name = `print-${stamp}-${n}.${ext}`;
+  return name;
+};
+// A text file written whole through a temporary file beside it, so a crash or a full disk never leaves it half written.
+// A file another program holds without sharing delete (Windows: EPERM, EBUSY) cannot be replaced: it is written in place.
+const writeTextSafely = (file: string, text: string): void => {
+  const next = join(dirname(file), `.${basename(file)}.${randomBytes(4).toString('hex')}.tmp`);
+  try {
+    writeFileSync(next, text, 'utf8');
+    try { renameSync(next, file); } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw e;
+      writeFileSync(file, text, 'utf8');
+    }
+  } finally { rmSync(next, { force: true }); }
+};
 const SKIP_LINKED = new Set(['node_modules', '.git', '.moki-backup', 'dist', 'build', '__pycache__']); // not listed from a linked folder
 const TOP_ORDER = ['context', 'inbox', 'runs', 'notes', PROPOSALS, 'proposed-updates.md', 'activity-log.md', 'project.json', 'README.md', 'temporary'];
 const FIXED_FOLDERS = new Set(['context', 'inbox', 'runs', 'notes', 'temporary']);
@@ -671,6 +703,13 @@ export function createService(root: string, deps: Deps) {
   };
   const trash = deps.trash ?? (async (p: string) => rmSync(p, { recursive: true, force: true }));
   const doFetch = deps.fetch ?? fetch;
+  // The name an export's save dialog proposes: inside the export folder of Settings › General while it exists.
+  const exportName = (name: string): string => {
+    const folder = readPreferences(workspaceDir(root)).exportFolder;
+    try { return folder && statSync(folder).isDirectory() ? join(folder, name) : name; } catch { return name; }
+  };
+  let lastCheck: { at: number; info: UpdateInfo & { release: Parameters<typeof downloadInstaller>[0] } } | null = null;
+  const UPDATE_TTL_MS = 60 * 60_000; // GitHub allows 60 requests an hour without signing in
   const runCmd = deps.runCommand ?? runCommand;
   const appVersion = () => (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version;
   const craftSystem = () => {
@@ -1157,8 +1196,7 @@ export function createService(root: string, deps: Deps) {
 
   // Images a project's Markdown points to (relative paths), embedded as data: URIs: inside the project only
   // (inside() rejects .. and symlinks out), raster types only, each up to IMAGE_LIMIT and OFFICE_LIMIT in all.
-  function imageResolver(project: string, from: string): (src: string) => string | null {
-    let budget = OFFICE_LIMIT;
+  function imageResolver(project: string, from: string, budget = OFFICE_LIMIT): (src: string) => string | null {
     return (src) => {
       const type = IMAGE_TYPES[extname(src).toLowerCase()];
       if (!type || type === 'image/svg+xml' || src.startsWith('/') || src.startsWith('\\')) return null;
@@ -1168,6 +1206,20 @@ export function createService(root: string, deps: Deps) {
         if (!stat.isFile() || stat.size > IMAGE_LIMIT || stat.size > budget) return null;
         budget -= stat.size;
         return `data:${type};base64,${readFileSync(file).toString('base64')}`;
+      } catch { return null; }
+    };
+  }
+
+  // The same pictures for a view of the app: no bytes, only a ref to the file, which the page draws through moki-file://
+  // (docImages, then desktop/main.ts) when it scrolls near. A document with a hundred prints stays small.
+  function imageLinker(project: string, from: string): (src: string) => { ref: string } | null {
+    return (src) => {
+      const type = IMAGE_TYPES[extname(src).toLowerCase()];
+      if (!type || type === 'image/svg+xml' || src.startsWith('/') || src.startsWith('\\')) return null;
+      try {
+        const rel = posix(join(dirname(from), decodeURIComponent(src)));
+        const stat = statSync(projectPath(project, rel));
+        return stat.isFile() && stat.size <= IMAGE_LIMIT ? { ref: imageRef(project, rel) } : null;
       } catch { return null; }
     };
   }
@@ -1236,7 +1288,7 @@ export function createService(root: string, deps: Deps) {
     if (!isText) return { kind: 'binary', path, size, openable: isOpenable(file) };
     if (size > TEXT_LIMIT) return { kind: 'binary', path, size, openable: isOpenable(file), reason: 'File too large to preview.' };
     const text = readFileSync(file, 'utf8');
-    if (ext === '.md') return { kind: 'markdown', path, text, html: markdownToHtml(text, { image: imageResolver(project, path), comments: true }), editable: true };
+    if (ext === '.md') return { kind: 'markdown', path, text, html: markdownToHtml(text, { image: imageLinker(project, path), comments: true }), editable: true };
     if (language) return { kind: 'code', path, text, language };
     // JSON shows as code, with its colors and as written (comments included, as in tsconfig).
     if (ext === '.json') return { kind: 'code', path, text, language: 'json' };
@@ -1557,6 +1609,12 @@ export function createService(root: string, deps: Deps) {
       let created: ProjectSummary;
       projectsScan = null; // a scan in flight may miss the new project; later calls start their own
       try { created = createProject(id, display, root, starter as Starter); } catch (e) { throw new ServiceError(e instanceof Error ? e.message : String(e)); }
+      const language = readPreferences(workspaceDir(root)).deliverableLanguage; // Settings › General; the project can change it
+      if (language) {
+        const file = join(projectDir(id), 'project.json');
+        writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>, deliverableLanguage: language }, null, 2)}\n`);
+        created = projectSummary(id, root);
+      }
       if (Array.isArray(tags) && tags.length) { setProjectTags(id, tags, root); created = projectSummary(id, root); }
       if (!linked) return created;
       picked = null;
@@ -1808,6 +1866,37 @@ export function createService(root: string, deps: Deps) {
     // The workspace's markers (Settings › Markers): icon, name and meaning of each; the defaults until it is saved.
     markers: (defaults?: unknown) => ensureMarkers(workspaceDir(root), defaults),
     saveMarkers: (raw: unknown) => failing(() => saveMarkers(workspaceDir(root), raw)),
+    // Settings › General: the workspace's preferences (scripts/lib/preferences.ts). The export folder is chosen in the
+    // system's dialog; the UI never sends a path.
+    preferences: () => readPreferences(workspaceDir(root)),
+    setPreference: (key: unknown, value: unknown) => {
+      if (key === 'exportFolder' && value !== '') throw new ServiceError('Choose the folder in the dialog.');
+      return failing(() => setPreference(workspaceDir(root), key, value));
+    },
+    choosePreferenceFolder: async () => {
+      if (!deps.pickFolder) throw new ServiceError('Choosing a folder is not available here.');
+      const folder = await deps.pickFolder();
+      return folder ? failing(() => setPreference(workspaceDir(root), 'exportFolder', folder)) : null;
+    },
+    // Moki's own updates (desktop/app-update.ts): the latest release, asked at most once an hour unless `now`.
+    checkUpdate: async (now?: unknown): Promise<UpdateInfo> => {
+      // installable: only an installed Moki can run its installer (a checkout has no runInstaller).
+      const told = (info: UpdateInfo): UpdateInfo => ({ ...strip(info), installable: info.installable && Boolean(deps.runInstaller) });
+      if (now !== true && lastCheck && Date.now() - lastCheck.at < UPDATE_TTL_MS && lastCheck.info.current === appVersion()) return told(lastCheck.info);
+      const info = await failingAsync(() => checkUpdate(appVersion(), process.platform, doFetch));
+      lastCheck = { at: Date.now(), info };
+      return told(info);
+    },
+    // The confirmed update: the verified installer runs and Moki closes (the installer opens it again).
+    installUpdate: async () => {
+      if (!deps.runInstaller) throw new ServiceError('Only the installed Moki updates itself. A copy run from its source code is updated with git.');
+      const info = await failingAsync(() => checkUpdate(appVersion(), process.platform, doFetch));
+      if (!info.newer) throw new ServiceError(`Moki is up to date (${info.current}).`);
+      if (!info.installable) throw new ServiceError(`Moki ${info.latest} cannot be installed from here. See ${info.page}.`);
+      const file = await failingAsync(() => downloadInstaller(info.release, join(tmpdir(), 'moki-update'), doFetch));
+      deps.runInstaller(file);
+      return { version: info.latest };
+    },
     // An activity pinned to (or unpinned from) one project's panel: project.json pinnedActivities. Not the workspace's star.
     setActivityPin: (project: string, id: unknown, on: unknown) => {
       const file = join(projectDir(project), 'project.json');
@@ -1912,7 +2001,7 @@ export function createService(root: string, deps: Deps) {
       if (!existsSync(file)) throw new ServiceError('File not found.');
       if (typeof text !== 'string' || text.length > TEXT_LIMIT) throw new ServiceError('Invalid content.');
       if (typeof base === 'string' && readFileSync(file, 'utf8') !== base) throw new ServiceError(CHANGED_OUTSIDE);
-      writeFileSync(file, text, 'utf8');
+      writeTextSafely(file, text);
       return readFile(project, rel);
     },
 
@@ -2008,7 +2097,7 @@ export function createService(root: string, deps: Deps) {
       if (format !== 'svg' && format !== 'png') throw new ServiceError('Choose SVG or PNG.');
       const bytes = failing(() => format === 'svg' ? verifySvgExport(data) : verifyPngExport(data));
       if (!deps.saveFile) throw new ServiceError('Choosing a file is not available here.');
-      const destination = await deps.saveFile(basename(target.path, extname(target.path)), format, 'Export the diagram');
+      const destination = await deps.saveFile(exportName(basename(target.path, extname(target.path))), format, 'Export the diagram');
       if (!destination) return { saved: false };
       // Export is a copy. A native dialog choosing the source still cannot replace its text with image bytes.
       if (sameFile(target.file, destination)) throw new ServiceError('Choose a different file for the exported diagram.');
@@ -2027,7 +2116,7 @@ export function createService(root: string, deps: Deps) {
       if (!existsSync(file) || !statSync(file).isFile()) throw new ServiceError('File not found.');
       if (!deps.saveFile) throw new ServiceError('Choosing a file is not available here.');
       const extension = extname(file);
-      const destination = await deps.saveFile(basename(file, extension), extension.slice(1), 'Export a copy');
+      const destination = await deps.saveFile(exportName(basename(file, extension)), extension.slice(1), 'Export a copy');
       if (!destination) return null;
       if (sameFile(file, destination)) throw new ServiceError('Choose a different place for the copy.');
       const temporary = join(dirname(destination), `.moki-export-${randomBytes(12).toString('hex')}.tmp`);
@@ -2115,7 +2204,7 @@ export function createService(root: string, deps: Deps) {
     // Preview of unsaved Markdown (the note popup, a .md tab with edits); same renderer as readFile.
     // With the project and the file's path, its relative images are embedded as in readFile.
     renderMarkdown: (text: unknown, project?: unknown, path?: unknown) => markdownToHtml(typeof text === 'string' ? text.slice(0, TEXT_LIMIT) : '',
-      { image: typeof project === 'string' && typeof path === 'string' ? imageResolver(project, path) : null, comments: true }),
+      { image: typeof project === 'string' && typeof path === 'string' ? imageLinker(project, path) : null, comments: true }),
     // Who comments on a file (the computer's user name).
     userName: () => userInfo().username,
 
@@ -2191,7 +2280,7 @@ export function createService(root: string, deps: Deps) {
       const file = inside(projectDir(project), path);
       if (!existsSync(file) || !statSync(file).isFile()) throw new ServiceError('Note not found.');
       if (readFileSync(file, 'utf8') !== expected) return false;
-      writeFileSync(file, text, 'utf8');
+      writeTextSafely(file, text);
       return true;
     },
 
@@ -2206,17 +2295,23 @@ export function createService(root: string, deps: Deps) {
       const file = inside(dir, rel);
       if (!existsSync(file)) throw new ServiceError('This note no longer exists.');
       if (!deps.saveFile) throw new ServiceError('Choosing a file is not available here.');
-      const chosen = await deps.saveFile(basename(rel, '.md'), format);
+      const chosen = await deps.saveFile(exportName(basename(rel, '.md')), format);
       if (!chosen) return null;
       const out = chosen.toLowerCase().endsWith(`.${format}`) ? chosen : `${chosen}.${format}`;
       const text = readFileSync(file, 'utf8');
       if (format === 'md') writeFileSync(out, text, 'utf8');
-      // Images are stored inside the note as data: URLs; a text file keeps only their description.
-      else if (format === 'txt') writeFileSync(out, text.replace(/!\[([^\]]*)\]\(data:[^)]*\)/g, (_, alt: string) => `[${alt || 'image'}]`), 'utf8');
+      // Images are files beside the note (images/) or, in older notes, data: URLs inside it; a text file keeps only their description.
+      else if (format === 'txt') writeFileSync(out, text.replace(/!\[([^\]]*)\]\((?:data:[^)]*|[^)\s:]+\.(?:png|jpe?g|gif|webp|bmp)(?:\s+"[^"]*")?)\)/gi, (_, alt: string) => `[${alt || 'image'}]`), 'utf8');
       else {
         const tmp = mkdtempSync(join(tmpdir(), 'moki-note-'));
         try {
-          writeFileSync(join(tmp, 'note.md'), text, 'utf8');
+          // The PDF is drawn from a copy in a temporary folder: the note's own pictures go into it (ponytail: up to
+          // EXPORT_IMAGES in all; a larger export would pass the note's folder to scripts/pdf.mjs instead).
+          const image = imageResolver(project, rel, EXPORT_IMAGES);
+          writeFileSync(join(tmp, 'note.md'), text.replace(/!\[([^\]]*)\]\(([^)\s:]+)((?:\s+"[^"]*")?)\)/g, (whole, alt: string, src: string, title: string) => {
+            const uri = image(src);
+            return uri ? `![${alt}](${uri}${title})` : whole;
+          }), 'utf8');
           const style = templateFor(project, root)?.style;
           if (style) writeFileSync(join(tmp, 'style.json'), JSON.stringify(style), 'utf8');
           const args = [join(root, 'scripts', 'pdf.mjs'), join(tmp, 'note.md'), join(tmp, 'note.pdf'), ...(style ? ['--style', join(tmp, 'style.json')] : [])];
@@ -2250,7 +2345,17 @@ export function createService(root: string, deps: Deps) {
       const title = failing(() => noteTitles(m.dir)).find((item) => item.path === m.rel)?.title || (dest === m.rel ? '' : stem.replace(/-/g, ' '));
       const tags = fileTags(project, root)[m.rel] ?? [];
       mkdirSync(join(m.to, 'notes'), { recursive: true });
-      writeFileSync(destFile, readFileSync(m.file), { flag: 'wx' });
+      const body = readFileSync(m.file, 'utf8');
+      writeFileSync(destFile, body, { flag: 'wx' });
+      // Its pictures (files under notes/, such as notes/images/…) go with it; the originals stay, another note may show them too.
+      for (const [, src] of body.matchAll(/!\[[^\]]*\]\(([^)\s:]+\.(?:png|jpe?g|gif|webp|bmp))(?:\s+"[^"]*")?\)/gi)) {
+        try {
+          const rel = posix(join('notes', decodeURIComponent(src)));
+          if (!rel.startsWith('notes/')) continue;
+          const from = inside(m.dir, rel), to = inside(m.to, rel);
+          if (!existsSync(to) && statSync(from).isFile()) { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); }
+        } catch { /* a picture that is gone stays gone */ }
+      }
       try {
         if (title) setNoteTitle(m.to, dest, title);
         if (tags.length) setFileTags(m.target, dest, tags, root);
@@ -2976,19 +3081,75 @@ export function createService(root: string, deps: Deps) {
     // AI gets a file path it can read. Returns the full path.
     savePastedImage: (project: string, data: unknown, type: unknown) => {
       projectDir(project);
-      const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' } as Record<string, string>)[String(type)];
+      const ext = PASTED_TYPES[String(type)];
       const bytes = data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null;
       if (!ext || !bytes || !bytes.length) throw new ServiceError('Paste an image (PNG, JPEG, GIF or WebP).');
       if (bytes.length > IMAGE_LIMIT) throw new ServiceError('Image too large to paste.');
       const folder = projectPath(project, 'temporary/pasted');
       mkdirSync(folder, { recursive: true });
-      const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-      let name = `print-${stamp}.${ext}`;
-      for (let n = 2; existsSync(join(folder, name)); n++) name = `print-${stamp}-${n}.${ext}`;
-      const file = join(folder, name);
+      const file = join(folder, printName(folder, ext));
       writeFileSync(file, bytes);
       return file;
     },
+    // A picture pasted or dropped into a Markdown document of the project: a file in images/ beside the document, whose
+    // relative path goes into the ![](…). The document keeps only the path, so it stays small (the app draws the file).
+    saveDocImage: (project: string, rel: unknown, data: unknown, type: unknown) => {
+      const doc = String(rel ?? '');
+      if (!/\.md$/i.test(doc) || !existsSync(projectPath(project, doc))) throw new ServiceError('File not found.');
+      const ext = PASTED_TYPES[String(type)];
+      const bytes = data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null;
+      if (!ext || !bytes || !bytes.length) throw new ServiceError('Paste an image (PNG, JPEG, GIF or WebP).');
+      if (bytes.length > IMAGE_LIMIT) throw new ServiceError('Image too large to paste.');
+      const into = readPreferences(workspaceDir(root)).imagesFolder; // Settings › General
+      const folder = projectPath(project, posix(join(dirname(doc), into)));
+      mkdirSync(folder, { recursive: true });
+      const name = printName(folder, ext);
+      writeFileSync(join(folder, name), bytes, { flag: 'wx' });
+      return `${encodeURIComponent(into)}/${name}`; // a space would end the Markdown link
+    },
+    // The files behind the pictures a view shows (refs from imageLinker), for desktop/main.ts to grant their moki-file://
+    // URLs. A ref of another project, outside it, or of what is no longer an image within the limit is left out.
+    docImages: (project: string, refs: unknown) => {
+      if (!Array.isArray(refs)) throw new ServiceError('Invalid images.');
+      projectDir(project);
+      const files = new Map<string, string>();
+      for (const ref of refs.slice(0, 512)) {
+        if (typeof ref !== 'string' || ref.length > 4096 || !/^(?:[0-9a-f]{2})+$/.test(ref)) continue;
+        const [owner, rel, extra] = Buffer.from(ref, 'hex').toString('utf8').split('\n');
+        const type = IMAGE_TYPES[extname(rel ?? '').toLowerCase()];
+        if (owner !== project || !rel || extra !== undefined || !type || type === 'image/svg+xml') continue;
+        try {
+          const file = projectPath(project, rel);
+          const stat = statSync(file);
+          if (stat.isFile() && stat.size <= IMAGE_LIMIT) files.set(ref, file);
+        } catch { /* left out */ }
+      }
+      const value = { refs: [...files.keys()] };
+      contentImages.set(value, files);
+      return value;
+    },
+    // A Markdown document with its pictures stored inside it (data: URIs, as earlier versions pasted them): each becomes a
+    // file in images/ beside it and the text keeps its path. Written whole through a temporary file. Returns how many.
+    extractDocImages: (project: string, rel: unknown) => {
+      const doc = String(rel ?? '');
+      const file = projectPath(project, doc);
+      if (!/\.md$/i.test(doc) || !existsSync(file) || !statSync(file).isFile()) throw new ServiceError('File not found.');
+      const into = readPreferences(workspaceDir(root)).imagesFolder;
+      const folder = projectPath(project, posix(join(dirname(doc), into)));
+      let extracted = 0;
+      const text = readFileSync(file, 'utf8').replace(/(!\[[^\]]*\]\()data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=\s]+?)((?:\s+"[^"]*")?\))/g, (whole, open: string, kind: string, data: string, close: string) => {
+        const bytes = Buffer.from(data.replace(/\s/g, ''), 'base64');
+        if (!bytes.length || bytes.length > IMAGE_LIMIT) return whole;
+        mkdirSync(folder, { recursive: true });
+        const name = printName(folder, kind === 'jpeg' ? 'jpg' : kind);
+        writeFileSync(join(folder, name), bytes, { flag: 'wx' });
+        extracted++;
+        return `${open}${encodeURIComponent(into)}/${name}${close}`;
+      });
+      if (extracted) writeTextSafely(file, text);
+      return { extracted };
+    },
+
     // Chat attachments: a file dropped or picked from the computer, or pasted, saved in the project's
     // temporary/attachments/ from its bytes (never from a path the window sends). Returns the path in the project.
     saveAttachment: (project: string, name: unknown, data: unknown) => {

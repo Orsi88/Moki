@@ -249,8 +249,8 @@ test('the same file and stamp keep one token; a changed file gets a new one; a w
   const second = grant(join(proj, 'v.pdf'), 'acme', 40);
   assert.notEqual(second, first);
   assert.equal((await get(second)).status, 200);
-  for (let i = 0; i < 100; i++) { writeFileSync(join(proj, 'v.pdf'), 'x'.repeat(i + 10)); grant(join(proj, 'v.pdf'), 'acme', 40); }
-  assert.equal(files.count(40), 64, 'the oldest grants are dropped');
+  for (let i = 0; i < 600; i++) { writeFileSync(join(proj, 'v.pdf'), 'x'.repeat(i + 10)); grant(join(proj, 'v.pdf'), 'acme', 40); }
+  assert.equal(files.count(40), 512, 'the oldest grants are dropped');
   await same404(await get(first));
   files.revokeScope(40);
   assert.equal(files.count(40), 0);

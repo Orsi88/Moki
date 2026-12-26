@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 import { spawn, spawnSync } from 'node:child_process';
 import { pptx, SAMPLE_DECK } from './pptx-fixture.ts';
-import { CHANGED_OUTSIDE, callService, createService, ServiceError, servedFile, type FileContent, type TreeNode } from '../desktop/service.ts';
+import { CHANGED_OUTSIDE, callService, createService, ServiceError, servedFile, servedImages, type FileContent, type TreeNode } from '../desktop/service.ts';
 import { PathError, resolveInside, isEditable, isOpenable } from '../desktop/fs-guard.ts';
 import { launchInTerminal, pluginArgs, scriptFor, windowsStartArgs, type LaunchResult } from '../desktop/launcher.ts';
 import type { TermSpec } from '../desktop/terminals.ts';
@@ -3192,7 +3192,7 @@ test('markdown rendering escapes HTML and attribute injection', () => {
   assert.match(html, /<strong>ok<\/strong>/);
 });
 
-test('markdown relative images are embedded from inside the project only', () => {
+test('markdown relative images are drawn from their files, inside the project only', () => {
   const project = join(root, 'workspace', 'projects', 'acme');
   const png = Buffer.from('89504e470d0a1a0a', 'hex');
   mkdirSync(join(project, 'inbox', 'img'), { recursive: true });
@@ -3203,12 +3203,73 @@ test('markdown relative images are embedded from inside the project only', () =>
   writeFileSync(join(project, 'inbox', 'images.md'), text);
   const md = service.readFile('acme', 'inbox/images.md') as Extract<FileContent, { kind: 'markdown' }>;
   const imgs = md.html.match(/<img [^>]*>/g) ?? [];
-  // data-ref: the path as written (hex), so a viewer can open or save the file behind the picture.
-  assert.deepEqual(imgs, [`<img alt="shot" src="data:image/png;base64,${png.toString('base64')}" data-ref="${Buffer.from('img/shot%20one.png').toString('hex')}">`]);
-  // The preview of unsaved edits embeds them the same way, only when told the project and the file.
-  assert.match(service.renderMarkdown(`x ${text}`, 'acme', 'inbox/images.md'), /<img alt="shot" src="data:image\/png;base64,/);
+  // No bytes in the page: a ref (project and path) the app turns into a moki-file:// URL; data-ref is the path as written.
+  const ref = Buffer.from('acme\ninbox/img/shot one.png').toString('hex');
+  assert.deepEqual(imgs, [`<img alt="shot" data-moki-img="${ref}" loading="lazy" decoding="async" data-ref="${Buffer.from('img/shot%20one.png').toString('hex')}">`]);
+  // The preview of unsaved edits draws them the same way, only when told the project and the file.
+  assert.match(service.renderMarkdown(`x ${text}`, 'acme', 'inbox/images.md'), new RegExp(`<img alt="shot" data-moki-img="${ref}"`));
   assert.doesNotMatch(service.renderMarkdown(text), /<img/);
   assert.doesNotMatch(service.renderMarkdown(text, '../..', 'inbox/images.md'), /<img/);
+  // docImages gives main.ts the file of each ref of this project that is still an image inside it; nothing else.
+  const other = Buffer.from('beta\ninbox/img/shot one.png').toString('hex');
+  const out = Buffer.from('acme\n../../outside.png').toString('hex');
+  const value = service.docImages('acme', [ref, other, out, 'zz', 42, Buffer.from('acme\ninbox/logo.svg').toString('hex')]);
+  assert.deepEqual(value, { refs: [ref] });
+  assert.equal(servedImages(value)?.get(ref), join(project, 'inbox', 'img', 'shot one.png'));
+  assert.throws(() => service.docImages('acme', 'x'), /Invalid images/);
+});
+
+test('a pasted picture is a file beside its document, and older documents give theirs up to files', () => {
+  const project = join(root, 'workspace', 'projects', 'acme');
+  mkdirSync(join(project, 'inbox', 'ev'), { recursive: true });
+  writeFileSync(join(project, 'inbox', 'ev', 'evidence.md'), '# Evidence\n');
+  const png = new Uint8Array(Buffer.from('89504e470d0a1a0a', 'hex'));
+  const first = service.saveDocImage('acme', 'inbox/ev/evidence.md', png, 'image/png');
+  const second = service.saveDocImage('acme', 'inbox/ev/evidence.md', png, 'image/png');
+  assert.match(first, /^images\/print-\d{14}\.png$/);
+  assert.notEqual(first, second); // never overwritten
+  assert.deepEqual(readFileSync(join(project, 'inbox', 'ev', first)), Buffer.from(png));
+  assert.throws(() => service.saveDocImage('acme', 'inbox/ev/evidence.md', png, 'image/svg+xml'), /Paste an image/);
+  assert.throws(() => service.saveDocImage('acme', 'inbox/ev/missing.md', png, 'image/png'), /File not found/);
+  assert.throws(() => service.saveDocImage('acme', 'inbox/ev/notes.txt', png, 'image/png'), /File not found/);
+  assert.throws(() => service.saveDocImage('acme', '../../outside.md', png, 'image/png'));
+
+  const b64 = Buffer.from(png).toString('base64');
+  const jpg = Buffer.from('ffd8ffe0', 'hex').toString('base64');
+  writeFileSync(join(project, 'inbox', 'ev', 'old.md'), `a ![one](data:image/png;base64,${b64}) b\n\n![two](data:image/jpeg;base64,${jpg} "w=320 center")\n![svg](data:image/svg+xml;base64,AA==)\n`);
+  assert.deepEqual(service.extractDocImages('acme', 'inbox/ev/old.md'), { extracted: 2 });
+  const text = readFileSync(join(project, 'inbox', 'ev', 'old.md'), 'utf8');
+  const [one, two] = [...text.matchAll(/\]\((images\/[^) ]+)/g)].map((m) => m[1]);
+  assert.match(text, /^a !\[one\]\(images\/print-[\d-]+\.png\) b\n\n!\[two\]\(images\/print-[\d-]+\.jpg "w=320 center"\)\n!\[svg\]\(data:image\/svg\+xml;base64,AA==\)\n$/);
+  assert.deepEqual(readFileSync(join(project, 'inbox', 'ev', one)), Buffer.from(png));
+  assert.deepEqual(readFileSync(join(project, 'inbox', 'ev', two)), Buffer.from(jpg, 'base64'));
+  assert.deepEqual(service.extractDocImages('acme', 'inbox/ev/old.md'), { extracted: 0 });
+  // Saving goes through a temporary file that does not stay behind.
+  service.writeFile('acme', 'inbox/ev/old.md', 'new text\n');
+  assert.equal(readFileSync(join(project, 'inbox', 'ev', 'old.md'), 'utf8'), 'new text\n');
+  assert.deepEqual(readdirSync(join(project, 'inbox', 'ev')).filter((name) => name.endsWith('.tmp')), []);
+});
+
+test('Settings › General: the pictures folder, the export folder and the language of new projects', async () => {
+  const project = join(root, 'workspace', 'projects', 'acme');
+  const prefsFile = join(root, 'workspace', 'preferences.json');
+  try {
+    assert.equal(service.preferences().imagesFolder, 'images');
+    service.setPreference('imagesFolder', 'Evidências');
+    mkdirSync(join(project, 'inbox', 'pf'), { recursive: true });
+    writeFileSync(join(project, 'inbox', 'pf', 'doc.md'), '# Doc\n');
+    const saved = service.saveDocImage('acme', 'inbox/pf/doc.md', new Uint8Array(Buffer.from('89504e470d0a1a0a', 'hex')), 'image/png');
+    assert.match(saved, /^Evid%C3%AAncias\/print-\d{14}\.png$/); // a Markdown link: the folder is encoded
+    assert.ok(existsSync(join(project, 'inbox', 'pf', 'Evidências', saved.split('/')[1])));
+    // The UI never sends a path: the export folder comes from the system's dialog (or is cleared).
+    assert.throws(() => service.setPreference('exportFolder', 'C:/anything'), /dialog/);
+    assert.equal(service.setPreference('exportFolder', '').exportFolder, '');
+    assert.throws(() => service.setPreference('imagesFolder', '../out'));
+    service.setPreference('deliverableLanguage', 'Spanish');
+    const created = service.createProject('Idioma Preferido');
+    assert.equal(JSON.parse(readFileSync(join(root, 'workspace', 'projects', created.id, 'project.json'), 'utf8')).deliverableLanguage, 'Spanish');
+    rmSync(join(root, 'workspace', 'projects', created.id), { recursive: true, force: true });
+  } finally { rmSync(prefsFile, { force: true }); }
 });
 
 test('docx extraction keeps headings, lists and tables', () => {

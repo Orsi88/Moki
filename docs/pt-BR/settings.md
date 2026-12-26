@@ -15,9 +15,24 @@ As Configurações usam um menu lateral com os grupos **Seu workspace**, **Conex
 | **Templates** | Fonte, cores, cabeçalho, rodapé, logo e marca d'água dos PDFs, Word e Excel que as atividades geram; as tags dizem quais projetos usam cada um. **Enviar arquivo-base** (.docx, .xlsx, .md ou .pdf; .doc e .xls são convertidos): a IA segue a estrutura e a formatação dele nos documentos novos, como um modelo anexado no chat, com uma nota opcional do que manter. |
 | **Marcadores** | Os ícones que você coloca nos comentários (⭐ Importante, 🔍 Revisar…), cada um com nome, cor (a cor das áreas que ele marca) e significado. As IAs leem os significados em `workspace/markers.json`. Veja [Arquivos e editor](files-and-editor.md#comentários). |
 | **Temas** | O visual do Moki, como a Aparência do Obsidian: paleta e modo, uma cor de destaque sua, temas de terminal e documentos, temas e trechos CSS próprios, fontes, tamanho do texto e zoom. Veja [Temas](#temas). |
+| **Geral** | Preferências do workspace, para todos os projetos: a pasta das imagens coladas, onde as exportações são oferecidas, como um arquivo Markdown abre, a língua das entregas dos projetos novos e a versão do Moki. Veja [Geral](#geral). |
 | **Rotinas e notificações** | Verificações agendadas por projeto, análises concluídas para revisar, histórico e preferências do workspace. |
 
 Para configurar em linguagem natural num terminal, peça o agente `configurador`. Ele lê a configuração existente, mostra o plano no chat e aplica os passos aprovados com `npm run configure`, pelas mesmas validações destas telas.
+
+### Geral
+
+Fica em `<workspace>/preferences.json`: viaja com o workspace e vale para todos os projetos dele.
+
+| Opção | O que faz |
+|---|---|
+| **Pasta das imagens coladas** | A pasta, ao lado do documento, onde uma imagem colada ou solta é salva (`images` por padrão). Um nome, não um caminho. |
+| **Um arquivo Markdown abre** | No editor formatado (**Para editar**) ou para leitura (**Para ler**). Um arquivo muito grande continua abrindo no código-fonte. |
+| **Pasta de exportação** | **Escolher…** uma pasta faz a janela de salvar das exportações e cópias abrir nela; **Limpar** volta para onde o sistema salvou por último. |
+| **Língua das entregas** | O `deliverableLanguage` dos projetos criados daqui em diante; cada projeto ainda pode mudar o seu. |
+| **Versão** | O Moki que você está usando; **Verificar agora** pergunta ao GitHub qual é a última versão. |
+
+**Atualizar o Moki.** O Moki pergunta ao GitHub pela última versão alguns segundos depois de abrir e a cada seis horas. Quando há uma mais nova, o botão de atualizar da barra de ícones (o círculo com uma seta) mostra um ponto. Clique e confirme: o Moki salva o que está aberto, baixa o instalador, confere o SHA-256 dele com o da versão publicada, fecha, instala e abre de novo. Os terminais abertos são fechados. Nada é baixado sem um checksum publicado. No macOS e no Linux, e numa cópia rodada do código-fonte, o botão abre a página da versão. Sem versão nova, um clique verifica na hora. O **Atualizar** da lista de arquivos foi para o menu ⋯ da pasta do projeto (**Atualizar a lista de arquivos**).
 
 ### Temas
 
