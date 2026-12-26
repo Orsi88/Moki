@@ -260,7 +260,9 @@ export interface TerminalRef { id: string; title: string; tool?: string }
 export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: string; tools?: { name: string; summary: string; ok?: boolean }[]; error?: string; label?: string; attachments?: string[]; labs?: string[] }
 // A file named in a chat (desktop/chat-files.ts): its path in the project and whether it can be opened.
 export interface ChatFile { ref: string; path: string; name: string; status: 'ok' | 'missing' | 'other-project' | 'outside'; image: boolean }
-export interface ChatRecord { id: string; tool: string; model?: string; sessionId?: string; title: string; created: string; updated: string; messages: ChatMessage[] }
+// queue: messages written while an answer was coming (desktop/chat-conversations.ts); queuePaused: waiting for Continue.
+export interface QueuedMessage { id: string; text: string; at: string; label?: string; attachments?: string[] }
+export interface ChatRecord { id: string; tool: string; model?: string; sessionId?: string; title: string; created: string; updated: string; messages: ChatMessage[]; queue?: QueuedMessage[]; queuePaused?: boolean }
 export interface ChatState { record: ChatRecord; busy: boolean; error?: string }
 export interface ArtifactStatus { url: string; loading: boolean; error: string }
 export type Invocation = { kind: 'activity' | 'agent' | 'skill' | 'operation'; id: string; label: string };
@@ -482,6 +484,9 @@ export const api = {
   chatFiles: (project: string, refs: string[], id?: string) => call<ChatFile[]>('chatFiles', project, refs, id),
   saveAttachment: (project: string, name: string, data: Uint8Array) => call<string>('saveAttachment', project, name, data),
   chatStop: (project: string, id: string) => call<boolean>('chatStop', project, id),
+  chatQueueEdit: (project: string, id: string, item: string, text: string) => call<ChatState>('chatQueueEdit', project, id, item, text),
+  chatQueueRemove: (project: string, id: string, item: string) => call<ChatState>('chatQueueRemove', project, id, item),
+  chatQueueResume: (project: string, id: string, language: string) => call<ChatState>('chatQueueResume', project, id, language),
   removeChat: (project: string, id: string) => call<boolean>('removeChat', project, id),
   chatRequest: (req: LaunchRequest) => call<{ prompt: string }>('chatRequest', req),
   onChatChanged: (callback: (project: string, id: string) => void) => window.qa?.onChatChanged?.(callback) ?? (() => {}),

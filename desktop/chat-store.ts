@@ -19,7 +19,10 @@ export interface ChatToolCall { name: string; summary: string; ok?: boolean }
 // attachments: files of the project (paths in it) the person added to the message, shown with it.
 // labs: the Interactive Labs (ids in the project's .labs/) the AI created in this answer, shown under it.
 export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: string; tools?: ChatToolCall[]; error?: string; label?: string; attachments?: string[]; labs?: string[] }
-export interface ChatRecord { id: string; tool: ChatTool; model?: string; sessionId?: string; title: string; created: string; updated: string; messages: ChatMessage[] }
+// queue: messages written while an answer was coming, sent one at a time when it ends (desktop/chat-conversations.ts);
+// queuePaused: a stop or an error left them waiting for the person's Continue.
+export interface QueuedMessage { id: string; text: string; at: string; label?: string; attachments?: string[] }
+export interface ChatRecord { id: string; tool: ChatTool; model?: string; sessionId?: string; title: string; created: string; updated: string; messages: ChatMessage[]; queue?: QueuedMessage[]; queuePaused?: boolean }
 export interface ChatSummary { id: string; tool: ChatTool; title: string; updated: string }
 
 export const isChatId = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
@@ -66,9 +69,12 @@ function valid(data: unknown, id: string): ChatRecord | null {
   if (!r.messages.every((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && typeof m.at === 'string'
     && (m.error === undefined || typeof m.error === 'string') && (m.label === undefined || typeof m.label === 'string') && (m.attachments === undefined || Array.isArray(m.attachments) && m.attachments.every((a) => typeof a === 'string')) && (m.labs === undefined || Array.isArray(m.labs) && m.labs.every((a) => typeof a === 'string')) && (m.tools === undefined || Array.isArray(m.tools)
       && m.tools.every((t) => t && typeof t.name === 'string' && typeof t.summary === 'string' && (t.ok === undefined || typeof t.ok === 'boolean'))))) return null;
+  if (r.queue !== undefined && !(Array.isArray(r.queue) && r.queue.every((q) => q && typeof q.id === 'string' && typeof q.text === 'string' && typeof q.at === 'string'
+    && (q.label === undefined || typeof q.label === 'string') && (q.attachments === undefined || Array.isArray(q.attachments) && q.attachments.every((a) => typeof a === 'string'))))) return null;
   const messages = r.messages;
   return { id, tool: r.tool, ...(r.model ? { model: r.model } : {}), ...(typeof r.sessionId === 'string' && r.sessionId ? { sessionId: r.sessionId } : {}), title: String(r.title ?? ''),
-    created: String(r.created ?? ''), updated: String(r.updated ?? ''), messages };
+    created: String(r.created ?? ''), updated: String(r.updated ?? ''), messages,
+    ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.queue?.length && r.queuePaused ? { queuePaused: true } : {}) };
 }
 
 export function readChat(projectDir: string, id: unknown): ChatRecord {

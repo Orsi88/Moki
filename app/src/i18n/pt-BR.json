@@ -3121,5 +3121,14 @@
   "The usage shows again after the AI renews its login, the next time it opens.": "O consumo volta a aparecer quando a IA renovar o login, na próxima vez que abrir.",
   "{tool} is not installed on this computer.": "O {tool} não está instalado neste computador.",
   "No sign-in is running for this account.": "Nenhum login está em andamento para esta conta.",
-  "Paste the code the sign-in page shows.": "Cole o código que a página de login mostra."
+  "Paste the code the sign-in page shows.": "Cole o código que a página de login mostra.",
+  "Add to the queue": "Pôr na fila",
+  "Queue": "Fila",
+  "Queue paused ({n})": "Fila pausada ({n})",
+  "In the queue ({n})": "Na fila ({n})",
+  "Edit the queued message": "Editar a mensagem da fila",
+  "Remove from the queue": "Tirar da fila",
+  "Write the next message: it waits in the queue": "Escreva a próxima mensagem: ela espera na fila",
+  "The queue is full. Wait for the answers, or remove a message from it.": "A fila está cheia. Espere as respostas ou tire uma mensagem dela.",
+  "This message is not in the queue any more.": "Esta mensagem não está mais na fila."
 }
