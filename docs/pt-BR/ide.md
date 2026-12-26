@@ -125,6 +125,7 @@ Enquanto programa ou escreve testes, pergunte em linguagem natural: *"quais regr
 | `moki_get_agent` | As instruções de um agente (ler não executa o agente) |
 | `moki_record_learning`, `moki_list_learnings`, `moki_get_evolution`, `moki_propose_version` | O que você ensinou a um agente, skill ou atividade, e as propostas do Mycroft ([Mycroft](mycroft.md)). Escrevem só no registro de evolução do Moki: uma proposta espera a sua aprovação no app |
 | `moki_lab_create`, `moki_lab_get`, `moki_lab_patch` | Laboratórios interativos: um modelo declarativo (entidades, relações, regras, vistas) que o Moki valida e avalia, mostrado no chat como grafo e matriz que você explora e edita. Escrevem só na pasta `.labs/` do projeto; cada mudança é uma nova versão, e uma mudança feita sobre uma versão antiga é recusada como conflito |
+| `moki_word_open`, `moki_word_read`, `moki_word_edit` | Um documento Word do projeto que você tem aberto no Microsoft Word (Windows): a IA lista, lê os parágrafos e altera enquanto você acompanha — texto, estilos, imagens do projeto e tabelas. Só documentos dentro das pastas do projeto; um parágrafo que você mudou nesse meio-tempo recusa a alteração; cada pedido é um passo que você desfaz com **Ctrl+Z** no Word |
 
 ### Iniciar uma atividade em um chat separado
 

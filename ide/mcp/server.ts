@@ -6,7 +6,8 @@
 // tool can change it. The IDE starts the server when its AI needs it and stops it
 // with the session; the Moki desktop app does not have to be open.
 // Usage: node ide/mcp/server.ts [--project <id>] [--folder <path>] [--chat <conversation>]
-// Three more tools write Interactive Labs to the project's .labs/ folder (scripts/lib/lab).
+// Three more tools write Interactive Labs to the project's .labs/ folder (scripts/lib/lab), and one changes a Word
+// document of the project that the person has open in Word, live (scripts/lib/word-live.ts: Windows, one undo per call).
 // (QA_ROOT and QA_WORKSPACE choose the framework and the workspace, as for the qa command.)
 
 import { join } from 'node:path';
@@ -14,7 +15,8 @@ import { createInterface } from 'node:readline';
 import { isMain } from '../../scripts/lib/is-main.mjs';
 import { ROOT, parseArgs, readJson, setWorkspaceDir } from '../../scripts/lib/repo.mjs';
 import { readFileSync } from 'node:fs';
-import { listProjects, projectsDir } from '../../scripts/lib/core.ts';
+import { linkedFolders, listProjects, projectsDir } from '../../scripts/lib/core.ts';
+import { wordDocuments, wordEdit, wordRead, WordLiveError, type WordBases } from '../../scripts/lib/word-live.ts';
 import { currentText, itemHistory, learn, listLearnings, originalChanged, pendingProposals, propose } from '../../scripts/lib/evolution.ts';
 import { evolutionItem, versionProblems } from '../../scripts/lib/evolution-check.ts';
 import { activeWorkspace } from '../../desktop/workspaces.ts';
@@ -28,7 +30,7 @@ import { CompanionError, openCompanion, projectsForFolder, type Companion, type 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const KINDS: ResourceKind[] = ['context', 'note', 'file', 'shared', 'agent', 'skill'];
 
-// write: the tool records something (the evolution registry only); the others only read.
+// write: the tool records something (the evolution registry, a lab, an open Word document); the others only read.
 // session.chat: the Moki conversation that started this server (--chat), so the labs it makes show in that chat.
 // logged: what the activity log keeps of the arguments (a lab model is too large to log whole).
 interface Session { chat?: string }
@@ -150,9 +152,38 @@ const TOOLS: Tool[] = [
       return labAnswer(dir, id);
     }),
   },
+  {
+    name: 'moki_word_open',
+    description: 'The Word documents of this project that the person has open in Microsoft Word right now (Windows), with their paths. Use it before reading or changing one; a document outside the project\'s folders is not listed.',
+    inputSchema: object(),
+    run: (c) => word(async () => ({ documents: await wordDocuments(wordBases(c)) })),
+  },
+  {
+    name: 'moki_word_read',
+    description: 'Read paragraphs of a Word document open in Word: number (from 1; each table cell and row end counts as one), style name as Word shows it, text ([picture] for a picture), table and pictures. Read the part you will change, right before changing it.',
+    inputSchema: object({ document: { type: 'string', description: 'Its path, as moki_word_open lists it.' }, from: { type: 'number', description: 'First paragraph, default 1.' }, count: { type: 'number', description: 'How many, default 120, at most 400.' } }, ['document']),
+    run: (c, a) => word(() => wordRead(wordBases(c), a.document, a.from, a.count)),
+  },
+  {
+    name: 'moki_word_edit',
+    description: 'Change a Word document open in Word while the person watches: operations in order, each one\'s paragraph numbers counted in the document as the operations before it left it. {op:"insertParagraph", after, text, style?} | {op:"replaceText", paragraph, text} | {op:"setStyle", paragraph, style} | {op:"deleteParagraph", paragraph} | {op:"insertImage", after, file (a picture of this project, path from the project folder), width? (px)} | {op:"insertTable", after, rows: [[cell, …], …], style?}. after 0 is the start of the document. Every operation on an existing paragraph, and every after > 0, sends expect: the first words of that paragraph as you read it; if it changed, nothing is applied and you read again. Style names exactly as moki_word_read shows them (Word\'s language). All the operations apply together or none, as one step the person undoes with Ctrl+Z.',
+    inputSchema: object({ document: { type: 'string' }, operations: { type: 'array', items: { type: 'object' } } }, ['document', 'operations']),
+    write: true,
+    logged: (a) => ({ document: a.document, operations: Array.isArray(a.operations) ? a.operations.map((o) => (o && typeof o === 'object' ? (o as Record<string, unknown>).op : o)) : 0 }),
+    run: (c, a) => word(() => wordEdit(wordBases(c), a.document, a.operations, projectDir(c))),
+  },
 ];
 
 const projectDir = (c: Companion) => join(projectsDir(c.root), c.project);
+// The folders a project's Word documents and pictures may live in on this computer; writing skips a blocked one.
+function wordBases(c: Companion): WordBases {
+  const folders = linkedFolders(c.project, c.root).filter((f) => f.here && f.path);
+  return { read: [projectDir(c), ...folders.map((f) => f.path)], write: [projectDir(c), ...folders.filter((f) => !f.writeBlocked).map((f) => f.path)] };
+}
+// Word's refusals reach the AI as they are: what to ask the person, or to read again.
+async function word<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work(); } catch (e) { throw e instanceof WordLiveError ? new CompanionError(e.message) : e; }
+}
 // What the AI gets back: version, issues and the computed results (counts; the cells when asked).
 function labAnswer(dir: string, id: string, cells = false) {
   const { manifest, model } = readLab(dir, id);
