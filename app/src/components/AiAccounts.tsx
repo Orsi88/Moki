@@ -87,6 +87,7 @@ export function AiAccounts({ installed, compact, onChanged }: Props) {
   const [showHidden, setShowHidden] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [switched, setSwitched] = useState(false);
   useEffect(() => { api.aiAccounts().then(setGroups).catch((e: Error) => setError(e.message)); }, []);
 
   const run = async (call: () => Promise<Group[]>, after?: () => void) => {
@@ -107,7 +108,9 @@ export function AiAccounts({ installed, compact, onChanged }: Props) {
   };
   const cancel = () => { setAdding(''); setName(''); };
   const mine = (groups ?? []).filter((g) => !installed || installed.includes(g.tool));
-  const failure = error ? <p className="error small" role="alert">{t(error)}</p> : null;
+  // A process already running keeps its account: the chat starts again in the new one by itself, a terminal does not.
+  const failure = error ? <p className="error small" role="alert">{t(error)}</p>
+    : switched ? <p className="muted small" role="status">{t('Open terminals stay in the previous account; open a new one to use this one. The chat switches by itself on its next message.')}</p> : null;
 
   if (compact) {
     const switchable = mine.map((g) => ({ ...g, accounts: g.accounts.filter((a) => !a.hidden) })).filter((g) => g.accounts.length > 1);
@@ -121,7 +124,7 @@ export function AiAccounts({ installed, compact, onChanged }: Props) {
             <div className="choice-grid ai-accounts compact" role="radiogroup" aria-label={t('{tool} account', { tool: g.label })}>
               {g.accounts.map((a) => (
                 <label key={a.id} className={`choice${a.active ? ' on' : ''}`} title={a.id}>
-                  <input type="radio" name={`account-quick-${g.tool}`} checked={a.active} disabled={busy} onChange={() => { void run(() => api.useAiAccount(g.tool, a.id)); }} />
+                  <input type="radio" name={`account-quick-${g.tool}`} checked={a.active} disabled={busy} onChange={() => { void run(() => api.useAiAccount(g.tool, a.id), () => setSwitched(true)); }} />
                   <span className="choice-title">{a.name}</span>
                 </label>
               ))}
@@ -148,7 +151,7 @@ export function AiAccounts({ installed, compact, onChanged }: Props) {
               {shown.map((a) => (
                 <div key={a.id} className={`ai-account${a.hidden ? ' is-hidden' : ''}`}>
                   <label className={`choice${a.active ? ' on' : ''}`} title={a.id}>
-                    <input type="radio" name={`account-${g.tool}`} checked={a.active} disabled={busy} onChange={() => { void run(() => api.useAiAccount(g.tool, a.id)); }} />
+                    <input type="radio" name={`account-${g.tool}`} checked={a.active} disabled={busy} onChange={() => { void run(() => api.useAiAccount(g.tool, a.id), () => setSwitched(true)); }} />
                     <span className="choice-title">{a.name}</span>
                     <span className="choice-hint">~/{a.id}</span>
                   </label>

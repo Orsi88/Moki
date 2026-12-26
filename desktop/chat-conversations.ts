@@ -11,10 +11,11 @@ import { chatModel } from './chat-models.ts';
 
 export interface ChatState { record: ChatRecord; busy: boolean; error?: string }
 type Factory = (record: ChatRecord, onEvent: (event: ChatEvent) => void) => ChatSession;
-interface Live { record: ChatRecord; session: ChatSession; error?: string }
+// account: the AI account the process was started in; after a switch the next message starts it again in the new one.
+interface Live { record: ChatRecord; session: ChatSession; create: Factory; handler: (event: ChatEvent) => void; account: string; error?: string }
 const QUEUE_LIMIT = 50;
 
-export function createConversations(onChange: (dir: string, id: string) => void = () => {}) {
+export function createConversations(onChange: (dir: string, id: string) => void = () => {}, account: (tool: ChatTool) => string = () => '') {
   const live = new Map<string, Live>();
   const key = (dir: string, id: string) => `${dir}\0${id}`;
   const snapshot = (entry: Live): ChatState => ({ record: entry.record, busy: entry.session.busy(), ...(entry.error ? { error: entry.error } : {}) });
@@ -37,6 +38,10 @@ export function createConversations(onChange: (dir: string, id: string) => void 
   };
   // The question and an empty answer, then the AI is asked. Throws (with nothing added) when the session refuses.
   const start = (dir: string, entry: Live, text: string, label?: string, attachments: string[] = []) => {
+    // The account changed since this process started: a new one in the account now in use (its session, kept in the
+    // other account's profile, is then lost, and the conversation so far goes with the message - chat.ts).
+    const now = account(entry.record.tool);
+    if (entry.account !== now) { entry.session.close(); entry.session = entry.create(entry.record, entry.handler); entry.account = now; }
     const at = new Date().toISOString();
     entry.record.messages.push({ role: 'user', text, at, ...(label ? { label } : {}), ...(attachments.length ? { attachments } : {}) }, { role: 'assistant', text: '', at });
     entry.record.title ||= label ? chatTitle(label) : chatTitle(text.trim() || attachments.map((a) => a.split('/').pop()).join(', '));
@@ -124,7 +129,7 @@ export function createConversations(onChange: (dir: string, id: string) => void 
         if (!id) saveChat(dir, record);
         const calls = new Map<string, ChatToolCall>();
         let broke = false; // a tool ran since the last text: the next text starts a paragraph of its own
-        const session = create(record, (event) => {
+        const handler = (event: ChatEvent) => {
           const current = live.get(key(dir, record.id));
           if (!current) return;
           const answer = record.messages.at(-1);
@@ -148,8 +153,8 @@ export function createConversations(onChange: (dir: string, id: string) => void 
             }
           }
           onChange(dir, record.id);
-        });
-        entry = { record, session };
+        };
+        entry = { record, session: create(record, handler), create, handler, account: account(tool) };
         live.set(key(dir, record.id), entry);
       }
       if (entry.record.tool !== tool) throw new Error('Start a new conversation to change the AI.');

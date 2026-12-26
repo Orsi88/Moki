@@ -302,7 +302,8 @@ const PROJECTS_TTL_MS = 1500;
 const APPEARANCE_FILE = /^[\w .()-]{1,80}\.css$/i; // a theme or snippet file name (the same rule as theme.ts)
 
 export function createService(root: string, deps: Deps) {
-  const conversations = createConversations((dir, id) => deps.chatChanged?.(basename(dir), id));
+  // aiAccounts is made further down: the account is read only when a message is sent
+  const conversations = createConversations((dir, id) => deps.chatChanged?.(basename(dir), id), (tool) => aiAccounts.active(tool));
   let projectsScan: Promise<ProjectSummary[]> | null = null; // the `projects` scan in flight, or finished less than PROJECTS_TTL_MS ago
   let projectsDoneAt = 0; // when projectsScan finished (0: still running)
   // Every project path goes through the active workspace; it starts as the one opened last.

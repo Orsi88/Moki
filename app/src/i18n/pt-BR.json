@@ -3130,5 +3130,6 @@
   "Remove from the queue": "Tirar da fila",
   "Write the next message: it waits in the queue": "Escreva a próxima mensagem: ela espera na fila",
   "The queue is full. Wait for the answers, or remove a message from it.": "A fila está cheia. Espere as respostas ou tire uma mensagem dela.",
-  "This message is not in the queue any more.": "Esta mensagem não está mais na fila."
+  "This message is not in the queue any more.": "Esta mensagem não está mais na fila.",
+  "Open terminals stay in the previous account; open a new one to use this one. The chat switches by itself on its next message.": "Os terminais abertos continuam na conta anterior; abra um novo para usar esta. O chat troca sozinho na próxima mensagem."
 }

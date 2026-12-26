@@ -906,3 +906,30 @@ test('chat queue: closing the app keeps the queue paused; Continue then hands it
   again.queueReturn(dir, id, take!);
   assert.deepEqual([readChat(dir, id).queue?.map((q) => q.text), readChat(dir, id).queuePaused], [['after it'], true]);
 });
+
+test('chat conversations: after an account switch the next message starts the AI again in the new account; an answer coming is not cut', async (t) => {
+  const dir = temp(t);
+  let account = '.claude';
+  const conversations = createConversations(undefined, () => account);
+  const made: string[] = [];
+  const closed: string[] = [];
+  let emit: (event: ChatEvent) => void = () => {};
+  const factory = (_record: unknown, onEvent: (event: ChatEvent) => void): ChatSession => {
+    const mine = account;
+    made.push(mine);
+    let working = false;
+    emit = (event) => { if (event.kind === 'turn-end') working = false; onEvent(event); };
+    return { send: () => { working = true; }, stop: () => {}, close: () => { closed.push(mine); }, busy: () => working, sessionId: () => undefined };
+  };
+  const id = conversations.send(dir, undefined, 'claude', 'first', factory).record.id;
+  account = '.claude-segunda'; // switched while the first answer is coming
+  conversations.send(dir, id, 'claude', 'queued', factory); // waits; the answer goes on in the old process
+  assert.deepEqual(closed, []);
+  emit({ kind: 'turn-end', ok: true } as ChatEvent);
+  await new Promise((done) => setImmediate(done)); // the queue sends the next one
+  assert.deepEqual(made, ['.claude', '.claude-segunda']);
+  assert.deepEqual(closed, ['.claude']);
+  emit({ kind: 'turn-end', ok: true } as ChatEvent);
+  conversations.send(dir, id, 'claude', 'same account', factory);
+  assert.equal(made.length, 2); // no switch: the same process
+});
