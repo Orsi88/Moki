@@ -3765,6 +3765,10 @@ export function createService(root: string, deps: Deps) {
     useAiAccount: (tool: unknown, id: unknown) => failing(() => aiAccounts.use(tool, id)),
     hideAiAccount: (tool: unknown, id: unknown, on: unknown) => failing(() => aiAccounts.hide(tool, id, on === true)),
     addAiAccount: (tool: unknown, name: unknown) => failing(() => aiAccounts.add(tool, name)),
+    aiAccountStatus: (tool: unknown, id: unknown, refresh: unknown) => failingAsync(() => aiAccounts.status(tool, id, refresh === true)),
+    aiAccountLogin: (tool: unknown, id: unknown) => failing(() => aiAccounts.login(tool, id)),
+    aiAccountLoginCode: (tool: unknown, id: unknown, code: unknown) => failing(() => aiAccounts.loginCode(tool, id, code)),
+    aiAccountLoginCancel: (tool: unknown, id: unknown) => failing(() => aiAccounts.cancelLogin(tool, id)),
     closeChats: () => { conversations.close(); deps.artifactViewer?.close(); return true; },
 
     // A workspace in a synced folder (Google Drive...): another computer that has it open, and the copies the sync

@@ -2,8 +2,10 @@
 // the memory of a terminal's process tree.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { appGroups, claudeWindows, codexWindows, memoryUsage, parseProcesses, treeBytes, treePids, ttlCache, windowLabel } from '../desktop/usage.ts';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { appGroups, claudeWindows, codexWindows, memoryUsage, parseProcesses, planUsage, treeBytes, treePids, ttlCache, windowLabel } from '../desktop/usage.ts';
 import { memoryKbByPid, parsePssKb } from '../desktop/proc-memory.ts';
 
 test('Claude plan windows come from limits[], with the model of a scoped limit', () => {
@@ -194,4 +196,37 @@ test('on Linux the real smaps_rollup of this process gives a positive PSS no lar
   const rss = Number(readFileSync('/proc/self/statm', 'utf8').split(' ')[1]) * 4; // pages -> kB (4 kB pages)
   const kb = (await memoryKbByPid([{ pid: process.pid, kb: 0 }])).get(process.pid) ?? 0;
   assert.ok(kb > 0 && kb <= rss * 1.1, `${kb} kB vs ${rss} kB`);
+});
+
+// The plan of the account in use, with made-up logins and a made-up provider: a refused login is expired, unless
+// Claude's token only aged (it renews it); an installed tool without a login is signed out instead of missing.
+test('plan usage: signed out, expired, renewing and an API key', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'moki-plans-'));
+  const saved = { ...process.env };
+  const realFetch = globalThis.fetch;
+  t.after(() => { process.env = saved; globalThis.fetch = realFetch; rmSync(root, { recursive: true, force: true }); });
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  for (const name of ['claude', 'codex']) writeFileSync(join(bin, process.platform === 'win32' ? `${name}.exe` : name), '', { mode: 0o755 });
+  Object.assign(process.env, { PATH: bin, PATHEXT: '.EXE', CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex') });
+  delete process.env.ANTHROPIC_API_KEY;
+  mkdirSync(join(root, 'claude'));
+  mkdirSync(join(root, 'codex'));
+  let status = 401;
+  globalThis.fetch = (async () => new Response('{}', { status })) as typeof fetch;
+  const states = async () => Object.fromEntries((await planUsage(true)).map((p) => [p.tool, p.state]));
+
+  assert.deepEqual(await states(), { claude: 'signed-out', codex: 'signed-out' });
+  const creds = (o: object) => writeFileSync(join(root, 'claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'a', refreshToken: 'r', ...o } }));
+  creds({ expiresAt: Date.now() + 3_600_000 });
+  writeFileSync(join(root, 'codex', 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'sk-x' }));
+  assert.deepEqual(await states(), { claude: 'expired' }, 'an API key has no plan to show');
+  creds({ expiresAt: Date.now() - 1000 });
+  assert.deepEqual(await states(), { claude: 'unavailable' }, 'an aged token is renewed by Claude, not an expired login');
+  status = 200;
+  globalThis.fetch = (async () => Response.json({ five_hour: { utilization: 7, resets_at: null } })) as typeof fetch;
+  assert.deepEqual(await states(), { claude: 'ok' });
+  process.env.PATH = join(root, 'none');
+  rmSync(join(root, 'claude', '.credentials.json'));
+  assert.deepEqual(await states(), {}, 'a tool not installed shows nothing');
 });
