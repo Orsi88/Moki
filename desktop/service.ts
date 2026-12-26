@@ -77,6 +77,8 @@ import { probeServer, callTool, type ProbeResult } from './mcp-probe.ts';
 import { archiveRoutine, decideProposal, deleteRoutine, dismissVisibleNotes, duplicateRoutine, notesOf, readNotes, runRoutine, runningRoutines, saveRoutine as saveRoutineOf, saveSettings as saveRoutineSettings, setEnabled, settingsOf, syncExecutions, systemNotesOf, tick, type RunHooks } from './routine-runner.ts';
 import { listExecutions, listProposals, listRoutineFiles, readReport, readRoutine, type UpdateReport } from '../scripts/lib/routines.ts';
 import { ensureMarkers, saveMarkers } from '../scripts/lib/markers.ts';
+import { readPreferences, setPreference } from '../scripts/lib/preferences.ts';
+import { checkUpdate, downloadInstaller, type UpdateInfo } from './app-update.ts';
 import { listLabs, listVersions, readLab, readLabState, restoreLab, saveLab, writeLabState } from '../scripts/lib/lab/store.ts';
 import { validateLab } from '../scripts/lib/lab/engine.ts';
 import { AGENT_AIS, GEMINI_AGENT_MARK, cleanContract, duplicateAgent, geminiAgent, isUsableAgent, libraryAgentText, libraryDir, listAgents, listCategories, parseAgent, syncGeminiAgents, validateAgent, validateContract, withContract, withProfile, withSkills, type Agent, type AgentContract } from '../scripts/lib/agents.ts';
@@ -125,6 +127,7 @@ export interface Deps {
   chatCommand?: ChatSessionOptions['command']; // tests replace the AI with a local script
   artifactViewer?: ArtifactViewer; // Claude artifacts opened from a chat answer (desktop app only)
   chatChanged?: (project: string, id: string) => void; // a live conversation changed: the window reads it again
+  runInstaller?: (file: string) => void; // runs a verified Moki installer and closes the app (installed app only; a checkout updates with git)
 }
 
 export interface TreeNode {
@@ -230,6 +233,8 @@ const served = (content: FileContent, file: string): FileContent => { contentFil
 export const servedFile = (content: unknown): string | undefined => (typeof content === 'object' && content ? contentFiles.get(content) : undefined);
 // The files behind the pictures of a Markdown view (docImages), by ref, for desktop/main.ts to grant their URLs. Same rule.
 const contentImages = new WeakMap<object, Map<string, string>>();
+// What the UI is told of an update check: never the release's asset list.
+const strip = ({ current, latest, newer, page, installable }: UpdateInfo): UpdateInfo => ({ current, latest, newer, page, installable });
 export const servedImages = (value: unknown): Map<string, string> | undefined => (typeof value === 'object' && value ? contentImages.get(value) : undefined);
 // A picture of a Markdown document names its project and its path in the project (imageLinker); the app sends it back.
 const imageRef = (project: string, rel: string): string => Buffer.from(`${project}\n${rel}`, 'utf8').toString('hex');
@@ -698,6 +703,13 @@ export function createService(root: string, deps: Deps) {
   };
   const trash = deps.trash ?? (async (p: string) => rmSync(p, { recursive: true, force: true }));
   const doFetch = deps.fetch ?? fetch;
+  // The name an export's save dialog proposes: inside the export folder of Settings › General while it exists.
+  const exportName = (name: string): string => {
+    const folder = readPreferences(workspaceDir(root)).exportFolder;
+    try { return folder && statSync(folder).isDirectory() ? join(folder, name) : name; } catch { return name; }
+  };
+  let lastCheck: { at: number; info: UpdateInfo & { release: Parameters<typeof downloadInstaller>[0] } } | null = null;
+  const UPDATE_TTL_MS = 60 * 60_000; // GitHub allows 60 requests an hour without signing in
   const runCmd = deps.runCommand ?? runCommand;
   const appVersion = () => (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version;
   const craftSystem = () => {
@@ -1597,6 +1609,12 @@ export function createService(root: string, deps: Deps) {
       let created: ProjectSummary;
       projectsScan = null; // a scan in flight may miss the new project; later calls start their own
       try { created = createProject(id, display, root, starter as Starter); } catch (e) { throw new ServiceError(e instanceof Error ? e.message : String(e)); }
+      const language = readPreferences(workspaceDir(root)).deliverableLanguage; // Settings › General; the project can change it
+      if (language) {
+        const file = join(projectDir(id), 'project.json');
+        writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>, deliverableLanguage: language }, null, 2)}\n`);
+        created = projectSummary(id, root);
+      }
       if (Array.isArray(tags) && tags.length) { setProjectTags(id, tags, root); created = projectSummary(id, root); }
       if (!linked) return created;
       picked = null;
@@ -1848,6 +1866,37 @@ export function createService(root: string, deps: Deps) {
     // The workspace's markers (Settings › Markers): icon, name and meaning of each; the defaults until it is saved.
     markers: (defaults?: unknown) => ensureMarkers(workspaceDir(root), defaults),
     saveMarkers: (raw: unknown) => failing(() => saveMarkers(workspaceDir(root), raw)),
+    // Settings › General: the workspace's preferences (scripts/lib/preferences.ts). The export folder is chosen in the
+    // system's dialog; the UI never sends a path.
+    preferences: () => readPreferences(workspaceDir(root)),
+    setPreference: (key: unknown, value: unknown) => {
+      if (key === 'exportFolder' && value !== '') throw new ServiceError('Choose the folder in the dialog.');
+      return failing(() => setPreference(workspaceDir(root), key, value));
+    },
+    choosePreferenceFolder: async () => {
+      if (!deps.pickFolder) throw new ServiceError('Choosing a folder is not available here.');
+      const folder = await deps.pickFolder();
+      return folder ? failing(() => setPreference(workspaceDir(root), 'exportFolder', folder)) : null;
+    },
+    // Moki's own updates (desktop/app-update.ts): the latest release, asked at most once an hour unless `now`.
+    checkUpdate: async (now?: unknown): Promise<UpdateInfo> => {
+      // installable: only an installed Moki can run its installer (a checkout has no runInstaller).
+      const told = (info: UpdateInfo): UpdateInfo => ({ ...strip(info), installable: info.installable && Boolean(deps.runInstaller) });
+      if (now !== true && lastCheck && Date.now() - lastCheck.at < UPDATE_TTL_MS && lastCheck.info.current === appVersion()) return told(lastCheck.info);
+      const info = await failingAsync(() => checkUpdate(appVersion(), process.platform, doFetch));
+      lastCheck = { at: Date.now(), info };
+      return told(info);
+    },
+    // The confirmed update: the verified installer runs and Moki closes (the installer opens it again).
+    installUpdate: async () => {
+      if (!deps.runInstaller) throw new ServiceError('Only the installed Moki updates itself. A copy run from its source code is updated with git.');
+      const info = await failingAsync(() => checkUpdate(appVersion(), process.platform, doFetch));
+      if (!info.newer) throw new ServiceError(`Moki is up to date (${info.current}).`);
+      if (!info.installable) throw new ServiceError(`Moki ${info.latest} cannot be installed from here. See ${info.page}.`);
+      const file = await failingAsync(() => downloadInstaller(info.release, join(tmpdir(), 'moki-update'), doFetch));
+      deps.runInstaller(file);
+      return { version: info.latest };
+    },
     // An activity pinned to (or unpinned from) one project's panel: project.json pinnedActivities. Not the workspace's star.
     setActivityPin: (project: string, id: unknown, on: unknown) => {
       const file = join(projectDir(project), 'project.json');
@@ -2048,7 +2097,7 @@ export function createService(root: string, deps: Deps) {
       if (format !== 'svg' && format !== 'png') throw new ServiceError('Choose SVG or PNG.');
       const bytes = failing(() => format === 'svg' ? verifySvgExport(data) : verifyPngExport(data));
       if (!deps.saveFile) throw new ServiceError('Choosing a file is not available here.');
-      const destination = await deps.saveFile(basename(target.path, extname(target.path)), format, 'Export the diagram');
+      const destination = await deps.saveFile(exportName(basename(target.path, extname(target.path))), format, 'Export the diagram');
       if (!destination) return { saved: false };
       // Export is a copy. A native dialog choosing the source still cannot replace its text with image bytes.
       if (sameFile(target.file, destination)) throw new ServiceError('Choose a different file for the exported diagram.');
@@ -2067,7 +2116,7 @@ export function createService(root: string, deps: Deps) {
       if (!existsSync(file) || !statSync(file).isFile()) throw new ServiceError('File not found.');
       if (!deps.saveFile) throw new ServiceError('Choosing a file is not available here.');
       const extension = extname(file);
-      const destination = await deps.saveFile(basename(file, extension), extension.slice(1), 'Export a copy');
+      const destination = await deps.saveFile(exportName(basename(file, extension)), extension.slice(1), 'Export a copy');
       if (!destination) return null;
       if (sameFile(file, destination)) throw new ServiceError('Choose a different place for the copy.');
       const temporary = join(dirname(destination), `.moki-export-${randomBytes(12).toString('hex')}.tmp`);
@@ -2246,7 +2295,7 @@ export function createService(root: string, deps: Deps) {
       const file = inside(dir, rel);
       if (!existsSync(file)) throw new ServiceError('This note no longer exists.');
       if (!deps.saveFile) throw new ServiceError('Choosing a file is not available here.');
-      const chosen = await deps.saveFile(basename(rel, '.md'), format);
+      const chosen = await deps.saveFile(exportName(basename(rel, '.md')), format);
       if (!chosen) return null;
       const out = chosen.toLowerCase().endsWith(`.${format}`) ? chosen : `${chosen}.${format}`;
       const text = readFileSync(file, 'utf8');
@@ -2298,10 +2347,12 @@ export function createService(root: string, deps: Deps) {
       mkdirSync(join(m.to, 'notes'), { recursive: true });
       const body = readFileSync(m.file, 'utf8');
       writeFileSync(destFile, body, { flag: 'wx' });
-      // Its pictures (notes/images/…) go with it; the originals stay, another note may show them too.
-      for (const [, src] of body.matchAll(/!\[[^\]]*\]\((images\/[^)\s/]+)(?:\s+"[^"]*")?\)/g)) {
+      // Its pictures (files under notes/, such as notes/images/…) go with it; the originals stay, another note may show them too.
+      for (const [, src] of body.matchAll(/!\[[^\]]*\]\(([^)\s:]+\.(?:png|jpe?g|gif|webp|bmp))(?:\s+"[^"]*")?\)/gi)) {
         try {
-          const from = inside(m.dir, `notes/${src}`), to = inside(m.to, `notes/${src}`);
+          const rel = posix(join('notes', decodeURIComponent(src)));
+          if (!rel.startsWith('notes/')) continue;
+          const from = inside(m.dir, rel), to = inside(m.to, rel);
           if (!existsSync(to) && statSync(from).isFile()) { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); }
         } catch { /* a picture that is gone stays gone */ }
       }
@@ -3049,11 +3100,12 @@ export function createService(root: string, deps: Deps) {
       const bytes = data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null;
       if (!ext || !bytes || !bytes.length) throw new ServiceError('Paste an image (PNG, JPEG, GIF or WebP).');
       if (bytes.length > IMAGE_LIMIT) throw new ServiceError('Image too large to paste.');
-      const folder = projectPath(project, posix(join(dirname(doc), 'images')));
+      const into = readPreferences(workspaceDir(root)).imagesFolder; // Settings › General
+      const folder = projectPath(project, posix(join(dirname(doc), into)));
       mkdirSync(folder, { recursive: true });
       const name = printName(folder, ext);
       writeFileSync(join(folder, name), bytes, { flag: 'wx' });
-      return `images/${name}`;
+      return `${encodeURIComponent(into)}/${name}`; // a space would end the Markdown link
     },
     // The files behind the pictures a view shows (refs from imageLinker), for desktop/main.ts to grant their moki-file://
     // URLs. A ref of another project, outside it, or of what is no longer an image within the limit is left out.
@@ -3082,7 +3134,8 @@ export function createService(root: string, deps: Deps) {
       const doc = String(rel ?? '');
       const file = projectPath(project, doc);
       if (!/\.md$/i.test(doc) || !existsSync(file) || !statSync(file).isFile()) throw new ServiceError('File not found.');
-      const folder = projectPath(project, posix(join(dirname(doc), 'images')));
+      const into = readPreferences(workspaceDir(root)).imagesFolder;
+      const folder = projectPath(project, posix(join(dirname(doc), into)));
       let extracted = 0;
       const text = readFileSync(file, 'utf8').replace(/(!\[[^\]]*\]\()data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=\s]+?)((?:\s+"[^"]*")?\))/g, (whole, open: string, kind: string, data: string, close: string) => {
         const bytes = Buffer.from(data.replace(/\s/g, ''), 'base64');
@@ -3091,7 +3144,7 @@ export function createService(root: string, deps: Deps) {
         const name = printName(folder, kind === 'jpeg' ? 'jpg' : kind);
         writeFileSync(join(folder, name), bytes, { flag: 'wx' });
         extracted++;
-        return `${open}images/${name}${close}`;
+        return `${open}${encodeURIComponent(into)}/${name}${close}`;
       });
       if (extracted) writeTextSafely(file, text);
       return { extracted };

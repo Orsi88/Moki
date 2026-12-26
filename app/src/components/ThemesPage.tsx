@@ -22,7 +22,7 @@ const paletteName = (palette: MokiPalette): string => ({
 const COMMON_FONTS = ['Inter', 'Segoe UI', 'Arial', 'Calibri', 'Verdana', 'Georgia', 'Times New Roman', 'Atkinson Hyperlegible', 'OpenDyslexic', 'Cascadia Code', 'Consolas', 'JetBrains Mono', 'Fira Code'];
 type FontApi = { queryLocalFonts?: () => Promise<{ family: string }[]> };
 
-function Row({ name, hint, children }: { name: string; hint?: ReactNode; children: ReactNode }) {
+export function Row({ name, hint, children }: { name: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <div className="set-row">
       <div className="set-row-text"><span className="set-row-name">{name}</span>{hint && <span className="set-row-hint">{hint}</span>}</div>

@@ -19,6 +19,7 @@ import { launchInTerminal, launchTool, openFolder } from './launcher.ts';
 import { notebookKey, noteQuery, parseNoteRequest, type NoteRequest } from './notes.ts';
 import { setWorkspaceEnv } from './workspaces.ts';
 import { appChooser } from './open-with.ts';
+import { spawn } from 'node:child_process';
 import { pdfcraftAvailable, runPdfcraft } from './pdfcraft.ts';
 import { createTerminals, shellSpec } from './terminals.ts';
 import { memoryUsage, planUsage, type AppProcessKind, type WindowKind } from './usage.ts';
@@ -117,6 +118,14 @@ const service = createService(ROOT, {
   // A drawing ("Draw") is always written by Moki itself: its shapes are not PdfCraft steps.
   pdfcraft: { available: () => true, run: (steps, root) => (pdfcraftAvailable() && !steps.some((s) => s.tool === 'draw_add') ? runPdfcraft(steps, root) : import('./pdf-local.ts').then((m) => m.runPdfLocal(steps, root))) },
   trash: (path) => shell.trashItem(path),
+  // A verified Moki installer (desktop/app-update.ts), run silently into the same folder; it opens Moki again when done.
+  // Only the installed app updates itself: a checkout (npm run app) is updated with git.
+  ...(app.isPackaged && process.platform === 'win32' ? {
+    runInstaller: (file: string) => {
+      spawn(file, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      setTimeout(() => app.quit(), 300);
+    },
+  } : {}),
   pickFolder: async () => {
     if (!win) return null;
     const r = await dialog.showOpenDialog(win, { title: 'Choose a folder', properties: ['openDirectory', 'createDirectory'] });

@@ -3250,6 +3250,28 @@ test('a pasted picture is a file beside its document, and older documents give t
   assert.deepEqual(readdirSync(join(project, 'inbox', 'ev')).filter((name) => name.endsWith('.tmp')), []);
 });
 
+test('Settings › General: the pictures folder, the export folder and the language of new projects', async () => {
+  const project = join(root, 'workspace', 'projects', 'acme');
+  const prefsFile = join(root, 'workspace', 'preferences.json');
+  try {
+    assert.equal(service.preferences().imagesFolder, 'images');
+    service.setPreference('imagesFolder', 'Evidências');
+    mkdirSync(join(project, 'inbox', 'pf'), { recursive: true });
+    writeFileSync(join(project, 'inbox', 'pf', 'doc.md'), '# Doc\n');
+    const saved = service.saveDocImage('acme', 'inbox/pf/doc.md', new Uint8Array(Buffer.from('89504e470d0a1a0a', 'hex')), 'image/png');
+    assert.match(saved, /^Evid%C3%AAncias\/print-\d{14}\.png$/); // a Markdown link: the folder is encoded
+    assert.ok(existsSync(join(project, 'inbox', 'pf', 'Evidências', saved.split('/')[1])));
+    // The UI never sends a path: the export folder comes from the system's dialog (or is cleared).
+    assert.throws(() => service.setPreference('exportFolder', 'C:/anything'), /dialog/);
+    assert.equal(service.setPreference('exportFolder', '').exportFolder, '');
+    assert.throws(() => service.setPreference('imagesFolder', '../out'));
+    service.setPreference('deliverableLanguage', 'Spanish');
+    const created = service.createProject('Idioma Preferido');
+    assert.equal(JSON.parse(readFileSync(join(root, 'workspace', 'projects', created.id, 'project.json'), 'utf8')).deliverableLanguage, 'Spanish');
+    rmSync(join(root, 'workspace', 'projects', created.id), { recursive: true, force: true });
+  } finally { rmSync(prefsFile, { force: true }); }
+});
+
 test('docx extraction keeps headings, lists and tables', () => {
   const md = docxToMarkdown(makeDocx());
   assert.match(md, /^## US-1 Renovação$/m);

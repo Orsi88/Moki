@@ -124,6 +124,7 @@ npm run dist:linux   # .AppImage (build on Linux)
 - `run-tool.mjs` is unpacked from `app.asar` and run by the app's own executable in Node mode, so AI tools can be opened on computers without Node.js.
 - `parse-worker.mjs` (the Word and spreadsheet preview parser, run in a `worker_threads` worker by `desktop/parse-pool.ts`) is its own self-contained bundle, also unpacked from `app.asar` because a worker cannot load from inside it. The worker starts on first use, ends after 30 s idle, and any worker failure (cannot start, crash, timeout) parses the file inline instead.
 - Not code-signed yet: Windows SmartScreen shows a warning on first run.
+- Updates (`desktop/app-update.ts`): the ribbon's update button compares the running version with the latest GitHub release of `Orsi88/moki`, downloads `Moki.Setup.<version>.exe` only with a SHA-256 (the asset's digest or `SHA256SUMS.txt`) and runs it with `--updated /S --force-run`, then quits; only a packaged Windows app installs itself.
 - `npm audit` reports a moderate issue in `sprintf-js`, a build-time dependency of electron-builder; it is not shipped inside the app.
 
 ## Tests
@@ -142,5 +143,5 @@ The MCP query defaults to a `top` limit of 50 and supplies no continuation curso
 
 ## Planned
 
-- Code signing for the installer, and automatic updates.
+- Code signing for the installer.
 - Approvals and context proposals as buttons in the side panel.

@@ -31,7 +31,7 @@ import { chatTabPrefix, isChatTab } from '../chat-tabs';
 import { UsageStatus } from '../components/UsageStatus';
 import { TagPicker } from '../components/TagPicker';
 import { SearchPanel } from '../components/SearchPanel';
-import { IconBroom, IconChat, IconLink, IconChevron, IconCode, IconCopy, IconDownload, IconEdit, IconExternal, IconEyeOff, IconFile, IconFolder, IconGraph, IconMore, IconMoveTo, IconPlay, IconPlus, IconSliders, IconStar, IconTerminal, IconTrash, IconX } from '../components/Icons';
+import { IconBroom, IconChat, IconLink, IconChevron, IconCode, IconCopy, IconDownload, IconEdit, IconExternal, IconEyeOff, IconFile, IconFolder, IconGraph, IconMore, IconMoveTo, IconPlay, IconPlus, IconRefresh, IconSliders, IconStar, IconTerminal, IconTrash, IconX } from '../components/Icons';
 import { MoveNoteDialog } from '../components/MoveNoteDialog';
 import { NewEntryDialog } from '../components/NewEntryDialog';
 import { favoriteNotes, hideProject, isFavorite, renameRecentFile, retitleNote, setFavorite, touchRecentFile, touchRecentProject } from '../side-menu';
@@ -411,10 +411,11 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
     }
     const node = findFile(treeRef.current, path); // taken before the read: it can only be older than the content
     const treeStamp = node ? { size: node.size, mtime: node.mtime } : undefined;
-    api.readFile(project.id, path).then((content) => {
+    // Settings › General says whether a Markdown file opens in the editor or for reading (read with the file: changed there, it holds on the next open).
+    Promise.all([api.readFile(project.id, path), api.preferences().catch(() => null)]).then(([content, prefs]) => {
       touchRecentFile(project.id, path);
       const large = content.kind === 'markdown' && content.editable && content.text.length > LARGE_MD;
-      const view: DocMode = content.kind !== 'markdown' || jump || !content.editable ? 'preview' : large || mode === 'source' ? 'source' : 'edit';
+      const view: DocMode = content.kind !== 'markdown' || jump || !content.editable ? 'preview' : large || mode === 'source' ? 'source' : prefs?.markdownOpens ?? 'edit';
       setTabs((all) => (all.some((x) => x.path === path) ? all.map((tab) => tab.path === path && jump ? { ...tab, mode: 'preview', jump } : tab) : [...all, { path, content, draft: textOf(content), mode: view, saving: false, scrollTop: 0, seen: stampOf(content, treeStamp), ...(large ? { large } : {}), ...(jump && { jump }) }]));
       apply((b) => boardOpen(b, fileKey(path)));
       // Reveal the file in the tree.
@@ -427,9 +428,9 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
     if (tabsRef.current.some((t) => t.path === path)) return;
     const node = findFile(treeRef.current, path);
     const treeStamp = node ? { size: node.size, mtime: node.mtime } : undefined;
-    api.readFile(project.id, path).then((content) => {
+    Promise.all([api.readFile(project.id, path), api.preferences().catch(() => null)]).then(([content, prefs]) => {
       const large = content.kind === 'markdown' && content.editable && content.text.length > LARGE_MD;
-      const view: DocMode = content.kind !== 'markdown' || !content.editable ? 'preview' : large ? 'source' : 'edit';
+      const view: DocMode = content.kind !== 'markdown' || !content.editable ? 'preview' : large ? 'source' : prefs?.markdownOpens ?? 'edit';
       setTabs((all) => (all.some((x) => x.path === path) ? all : [...all, { path, content, draft: textOf(content), mode: view, saving: false, scrollTop: 0, seen: stampOf(content, treeStamp), ...(large ? { large } : {}) }]));
       apply((b) => boardOpen(b, fileKey(path), { group, background: true }));
     }).catch(() => { /* not readable yet: the next change tries again */ });
@@ -672,10 +673,12 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
   };
 
   // Where a tree item is on this computer: shown selected in the file manager, or its full path copied.
+  // The file list watches the folder; this reads it again by hand (the project's ⋯ menu; the ribbon's button is Moki's update).
+  const refreshFiles = () => { loadTree(); setRefreshKey((k) => k + 1); };
   const openItemMenu = (node: TreeNode | null, at: { left: number; top: number }) => {
     const path = node?.path ?? '';
     const canCreate = (!node || node.type === 'dir') && path !== 'runs' && !path.startsWith('runs/');
-    const rename = canRename(path) ? 36 : renameBlock(path) ? 64 : 0; // a disabled Rename has its reason under it
+    const rename = (canRename(path) ? 36 : renameBlock(path) ? 64 : 0) + (node ? 0 : 36); // a disabled Rename has its reason under it; the root has Refresh
     setItemMenu({ path, canCreate, left: Math.min(at.left, window.innerWidth - 220), top: Math.min(at.top, window.innerHeight - (canCreate ? 160 : 90) - rename) });
   };
   // Favorite notes of this project (the star in a note, or the note's menu here). Note windows tell when it changes.
@@ -1095,7 +1098,6 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
         onTerminal={openTermMenu}
         onFolder={() => { void api.openFolder(project.id); }}
         onLink={() => linkFolder()}
-        onRefresh={() => { loadTree(); setRefreshKey((k) => k + 1); }}
         onPanel={() => setSidebarOpen(sidebarCollapsed)}
         sidebarCollapsed={sidebarCollapsed}
         searchOn={search}
@@ -1344,6 +1346,7 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
             {itemMenu.path === '' && <>
               <li><button type="button" role="menuitem" onClick={() => { setItemMenu(null); setShowSetup(true); }}><IconSliders size={15} /> {t('Project settings')}</button></li>
               <li><button type="button" role="menuitem" onClick={() => { setItemMenu(null); linkFolder(); }}><IconLink size={15} /> {t('Link a folder…')}</button></li>
+              <li><button type="button" role="menuitem" onClick={() => { setItemMenu(null); refreshFiles(); }}><IconRefresh size={15} /> {t('Refresh the file list')}</button></li>
               <li className="ws-menu-sep" />
             </>}
             {(() => {

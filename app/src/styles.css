@@ -2423,6 +2423,9 @@ span.mcp-row-main { cursor: default; }
 
 /* The ribbon's New note: same button as its neighbours, the icon in the accent color. */
 .ribbon .ribbon-note { color: var(--accent); }
+/* The update button: a dot when a newer Moki is out; it spins while it checks. */
+.ribbon .update-btn.has-update::after { content: ''; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.ribbon .update-btn.busy svg { animation: note-assist-spin 1s linear infinite; }
 .ribbon .ribbon-note:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 :root[data-theme="light"] .ribbon .ribbon-note, :root[data-theme="light"] .ribbon .ribbon-note:hover:not(:disabled) { color: #b8860b; }
 

@@ -17,7 +17,22 @@ For plain-language setup from a terminal, ask for the `configurador` agent. It r
 | **Templates** | Font, colors, header, footer, logo and watermark of the PDF, Word and Excel files activities generate; tags say which projects use each one. **Upload a base file** (.docx, .xlsx, .md or .pdf; .doc and .xls are converted) and the AI follows its structure and formatting for new documents, like a model attached in a chat, with an optional note on what to keep. |
 | **Markers** | The icons you put on comments (⭐ Important, 🔍 To review…), each with a name, a color (the color of the areas it marks) and what it means. The AIs read the meanings in `workspace/markers.json`. See [Files and editor](files-and-editor.md#comments). |
 | **Themes** | The look of Moki, like Obsidian's Appearance: palette and mode, an accent colour of your own, terminal and document themes, your own CSS themes and snippets, fonts, text size and zoom. See [Themes](#themes). |
+| **General** | Preferences of the workspace, for every project: the folder of pasted pictures, where exports are offered, how a Markdown file opens, the deliverable language of new projects, and Moki's version. See [General](#general). |
 | **Routines and notifications** | Scheduled project checks, completed analyses awaiting review, execution history and workspace preferences. |
+
+### General
+
+Kept in `<workspace>/preferences.json`, so they travel with the workspace and hold for all its projects.
+
+| Setting | What it does |
+|---|---|
+| **Folder of pasted pictures** | The folder, beside the document, where a pasted or dropped picture is saved (`images` by default). A name, not a path. |
+| **A Markdown file opens** | In the formatted editor (**To edit**) or for reading (**To read**). A very large file still opens in the source view. |
+| **Export folder** | **Choose…** a folder and the save dialog of exports and copies opens there; **Clear** goes back to where the system last saved. |
+| **Deliverable language** | The `deliverableLanguage` of projects created from now on; each project can still change its own. |
+| **Version** | The Moki you are running; **Check now** asks GitHub for the latest release. |
+
+**Updating Moki.** Moki asks GitHub for its latest release a few seconds after it opens and every six hours. When there is a newer one, the update button of the icon rail (the circle with an arrow) shows a dot. Click it and confirm: Moki saves what is open, downloads the installer, checks its SHA-256 against the release, closes, installs it and opens again. Open terminals are closed. Nothing is downloaded without a published checksum. On macOS and Linux, and in a copy run from the source code, the button opens the release page instead. Without a newer version, a click checks now. The file list's **Refresh** moved to the project folder's ⋯ menu (**Refresh the file list**).
 
 ### Themes
 
