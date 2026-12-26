@@ -179,3 +179,12 @@
 .chat-choice-submit { width:100%; margin-top:8px; padding:9px 14px; border:0; border-radius:999px; background:var(--accent); color:var(--accent-text); font:inherit; font-weight:600; cursor:pointer; }
 .chat-choice-submit:disabled { cursor:default; opacity:.45; }
 .chat-choice-submit:focus-visible, .chat-choice-radio input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* Messages waiting for the answer to end (the conversation's queue), above the message box. */
+.chat-queue { display:grid; gap:4px; margin:0 0 8px; padding:8px 10px; border:1px solid var(--border); border-radius:12px; background:var(--bg-2); font-size:.84rem; }
+.chat-queue-head { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--muted); font-size:.78rem; }
+.chat-queue-item { display:flex; align-items:center; gap:6px; min-height:30px; padding:2px 0 2px 8px; border-left:2px solid color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.chat-queue-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+.chat-queue-files { display:inline-flex; align-items:center; gap:2px; color:var(--muted); font-size:.76rem; }
+.chat-queue-item .icon-btn { width:26px; height:26px; flex-shrink:0; }
+.chat-queue-item textarea { flex:1; min-width:0; resize:vertical; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; line-height:1.45; }

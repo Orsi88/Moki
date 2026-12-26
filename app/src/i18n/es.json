@@ -3064,5 +3064,14 @@
   "Add directly": "Añadir directamente",
   "To take it away, remove a relation on a path (the bin).": "Para quitar el acceso, elimina una relación del camino (la papelera).",
   "Remove this relation?": "¿Eliminar esta relación?",
-  "Add this relation?": "¿Añadir esta relación?"
+  "Add this relation?": "¿Añadir esta relación?",
+  "Add to the queue": "Añadir a la cola",
+  "Queue": "Cola",
+  "Queue paused ({n})": "Cola en pausa ({n})",
+  "In the queue ({n})": "En la cola ({n})",
+  "Edit the queued message": "Editar el mensaje de la cola",
+  "Remove from the queue": "Quitar de la cola",
+  "Write the next message: it waits in the queue": "Escribe el próximo mensaje: espera en la cola",
+  "The queue is full. Wait for the answers, or remove a message from it.": "La cola está llena. Espera las respuestas o quita un mensaje.",
+  "This message is not in the queue any more.": "Este mensaje ya no está en la cola."
 }

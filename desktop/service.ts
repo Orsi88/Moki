@@ -3702,6 +3702,26 @@ export function createService(root: string, deps: Deps) {
         setup: ({ lost }) => service.chatSetup(project, tool, language, lost ? record.id : undefined, record.id),
       }), name || undefined, files, selected));
     },
+    // The queue of a conversation (messages written while an answer was coming): edit, remove, continue after a pause.
+    chatQueueEdit: (project: unknown, id: unknown, item: unknown, text: unknown) => {
+      const dir = projectDir(project);
+      if (typeof id !== 'string') throw new ServiceError('Unknown conversation.');
+      return failing(() => conversations.queueEdit(dir, id, item, text));
+    },
+    chatQueueRemove: (project: unknown, id: unknown, item: unknown) => {
+      const dir = projectDir(project);
+      if (typeof id !== 'string') throw new ServiceError('Unknown conversation.');
+      return failing(() => conversations.queueRemove(dir, id, item));
+    },
+    // A conversation not live any more (the app was closed) sends its first queued message as a new one, which starts the AI.
+    chatQueueResume: async (project: unknown, id: unknown, language: unknown) => {
+      const dir = projectDir(project);
+      if (typeof id !== 'string') throw new ServiceError('Unknown conversation.');
+      const { state, take } = failing(() => conversations.queueResume(dir, id));
+      if (!take) return state;
+      try { return await service.chatSend(project, id, state.record.tool, take.text, language, take.label, take.attachments); }
+      catch (e) { failing(() => conversations.queueReturn(dir, id, take)); throw e; }
+    },
     chatStop: (project: unknown, id: unknown) => {
       const dir = projectDir(project);
       if (typeof id !== 'string') throw new ServiceError('Unknown conversation.');
