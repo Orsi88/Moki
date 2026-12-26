@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { api, DELIVERABLE_LANGUAGES, type Preferences, type UpdateInfo } from '../api';
 import { t } from '../i18n';
-import { Row } from './ThemesPage';
+import { ListHead } from './ListPage';
 
 export function GeneralPage() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -24,49 +24,59 @@ export function GeneralPage() {
     setChecking(true);
     api.checkUpdate(true).then(setUpdate).catch((e: Error) => setError(e.message)).finally(() => setChecking(false));
   };
-  if (!prefs) return <div className="settings-rows"><h1>{t('General')}</h1>{error && <p className="error small">{error}</p>}</div>;
+  if (!prefs) return <div className="list-page routines-page"><ListHead title={t('General')} intro={t('Preferences of this workspace, for every project in it.')} />{error && <p className="result warn" role="alert">{error}</p>}</div>;
 
   return (
-    <div className="settings-rows">
-      <h1>{t('General')}</h1>
-      <p className="muted">{t('Preferences of this workspace, for every project in it.')}</p>
-      {error && <p className="error small">{error}</p>}
+    <div className="list-page routines-page">
+      <ListHead title={t('General')} intro={t('Preferences of this workspace, for every project in it.')} />
+      {error && <p className="result warn" role="alert">{error}</p>}
+      <div>
+        <section className="routine-section">
+          <header><h2>{t('Documents and exports')}</h2><p className="muted small">{t('How documents open and where their pictures and exports go.')}</p></header>
+          <div className="routine-fields">
+            <label>{t('Folder of pasted pictures')}
+              <input type="text" value={images} spellCheck={false} onChange={(e) => setImages(e.target.value)} onBlur={commitImages} onKeyDown={(e) => { if (e.key === 'Enter') commitImages(); }} />
+              <span className="muted small">{t('A picture pasted into a document is saved in this folder, beside the document.')}</span>
+            </label>
+            <label>{t('A Markdown file opens')}
+              <select value={prefs.markdownOpens} onChange={(e) => set('markdownOpens', e.target.value as Preferences['markdownOpens'])}>
+                <option value="edit">{t('To edit')}</option>
+                <option value="preview">{t('To read')}</option>
+              </select>
+              <span className="muted small">{t('In the formatted editor, or for reading (Edit switches it).')}</span>
+            </label>
+            <label className="routine-wide">{t('Export folder')}
+              <input type="text" readOnly value={prefs.exportFolder} placeholder={t('The save dialog of exports and copies opens where the system last saved.')} />
+              <span className="routine-actions">
+                <button type="button" className="btn btn-sm" onClick={() => { api.choosePreferenceFolder().then(saved).catch((e: Error) => setError(e.message)); }}>{t('Choose…')}</button>
+                {prefs.exportFolder && <button type="button" className="btn btn-ghost btn-sm" onClick={() => set('exportFolder', '')}>{t('Clear')}</button>}
+              </span>
+            </label>
+          </div>
+        </section>
 
-      <section className="set-section">
-        <h2>{t('Documents')}</h2>
-        <Row name={t('Folder of pasted pictures')} hint={t('A picture pasted into a document is saved in this folder, beside the document.')}>
-          <input type="text" className="set-row-input" value={images} aria-label={t('Folder of pasted pictures')} spellCheck={false}
-            onChange={(e) => setImages(e.target.value)} onBlur={commitImages} onKeyDown={(e) => { if (e.key === 'Enter') commitImages(); }} />
-        </Row>
-        <Row name={t('A Markdown file opens')} hint={t('In the formatted editor, or for reading (Edit switches it).')}>
-          <select value={prefs.markdownOpens} aria-label={t('A Markdown file opens')} onChange={(e) => set('markdownOpens', e.target.value as Preferences['markdownOpens'])}>
-            <option value="edit">{t('To edit')}</option>
-            <option value="preview">{t('To read')}</option>
-          </select>
-        </Row>
-        <Row name={t('Export folder')} hint={prefs.exportFolder || t('The save dialog of exports and copies opens where the system last saved.')}>
-          <button type="button" className="btn btn-sm" onClick={() => { api.choosePreferenceFolder().then(saved).catch((e: Error) => setError(e.message)); }}>{t('Choose…')}</button>
-          {prefs.exportFolder && <button type="button" className="btn btn-ghost btn-sm" onClick={() => set('exportFolder', '')}>{t('Clear')}</button>}
-        </Row>
-      </section>
+        <section className="routine-section">
+          <header><h2>{t('New projects')}</h2></header>
+          <div className="routine-fields">
+            <label>{t('Deliverable language')}
+              <select value={prefs.deliverableLanguage} onChange={(e) => set('deliverableLanguage', e.target.value)}>
+                <option value="">{t('English (Moki default)')}</option>
+                {DELIVERABLE_LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+              </select>
+              <span className="muted small">{t('The language of the documents of a project created from now on (each project can change it).')}</span>
+            </label>
+          </div>
+        </section>
 
-      <section className="set-section">
-        <h2>{t('New projects')}</h2>
-        <Row name={t('Deliverable language')} hint={t('The language of the documents of a project created from now on (each project can change it).')}>
-          <select value={prefs.deliverableLanguage} aria-label={t('Deliverable language')} onChange={(e) => set('deliverableLanguage', e.target.value)}>
-            <option value="">{t('English (Moki default)')}</option>
-            {DELIVERABLE_LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
-          </select>
-        </Row>
-      </section>
-
-      <section className="set-section">
-        <h2>{t('About Moki')}</h2>
-        <Row name={t('Version {version}', { version })} hint={!update ? t('Moki checks for a new version when it opens; the update button in the left bar installs it.')
-          : update.newer ? t('Moki {version} is available: click the update button in the left bar.', { version: update.latest }) : t('Moki is up to date ({version}).', { version: update.current })}>
-          <button type="button" className="btn btn-sm" disabled={checking} onClick={check}>{checking ? t('Checking for updates…') : t('Check now')}</button>
-        </Row>
-      </section>
+        <section className="routine-section">
+          <header><h2>{t('About Moki')}</h2><p className="muted small">{!update ? t('Moki checks for a new version when it opens; the update button in the left bar installs it.')
+            : update.newer ? t('Moki {version} is available: click the update button in the left bar.', { version: update.latest }) : t('Moki is up to date ({version}).', { version: update.current })}</p></header>
+          <div className="routine-actions">
+            <strong>{t('Version {version}', { version })}</strong>
+            <button type="button" className="btn btn-sm" disabled={checking} onClick={check}>{checking ? t('Checking for updates…') : t('Check now')}</button>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

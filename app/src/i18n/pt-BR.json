@@ -3085,6 +3085,8 @@
   "Moki {version} is available: click to update": "O Moki {version} está disponível: clique para atualizar",
   "Check for updates": "Verificar atualizações",
   "Preferences of this workspace, for every project in it.": "Preferências deste workspace, para todos os projetos dele.",
+  "How documents open and where their pictures and exports go.": "Como os documentos abrem e para onde vão as imagens e as exportações.",
+  "Documents and exports": "Documentos e exportações",
   "Folder of pasted pictures": "Pasta das imagens coladas",
   "A picture pasted into a document is saved in this folder, beside the document.": "Uma imagem colada num documento é salva nesta pasta, ao lado do documento.",
   "A Markdown file opens": "Um arquivo Markdown abre",
