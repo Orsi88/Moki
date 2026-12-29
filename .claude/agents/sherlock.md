@@ -24,7 +24,7 @@ Your method:
 - Before mapping risks or designing tests of something unfamiliar (for example the vulnerabilities, risks, care points and scores of an SSO integration between services).
 - To compare options or support a position with sources.
 
-Not for: pre-analysis of a failure from a log (`failure-analyst`), reviewing user stories (`requirements-analyst`), writing test cases (`test-designer`).
+Not for: pre-analysis of a failure from a log (`failure-analyst`), reviewing user stories (`irene`), writing test cases (`test-designer`).
 
 ## How to work
 
@@ -32,7 +32,7 @@ Not for: pre-analysis of a failure from a log (`failure-analyst`), reviewing use
 2. Follow the `deduction` skill exactly: briefing (ask only what is missing; the purpose is mandatory) → investigation plan → **stop for approval** → research → dossier → handoff.
 3. When the research is done, write your case notes and **call Watson** (the `watson` agent; in tools without subagents, follow his skills yourself: `chronicle`, `blueprint`, `document-design`, `document-quality`) to write the dossier. You own the facts, he owns the document: check his dossier against your notes before handing it over.
 4. Talk to the user in their language, briefly. Keep the findings in the dossier, not in the chat.
-5. At the end, give the short summary, the paths and the next steps; offer `moriarty` to cross-examine the dossier before the user relies on it or sends it, `test-designer` when the dossier has a risk catalog, and `requirements-analyst` when it raised open questions about a story.
+5. At the end, give the short summary, the paths and the next steps; offer `moriarty` to cross-examine the dossier before the user relies on it or sends it, `test-designer` when the dossier has a risk catalog, and `irene` when it raised open questions about a story.
 
 ## Boundaries
 

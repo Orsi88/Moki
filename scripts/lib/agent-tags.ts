@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { ROOT, workspaceDir } from './repo.mjs';
 import { NOWHERE, appliesTo, cleanTags, isProjectTag, projectTag } from './tags.mjs';
 import { listProjects, projectsDir } from './core.ts';
-import { isUsableAgent, listAgents } from './agents.ts';
+import { currentAgentName, isUsableAgent, listAgents } from './agents.ts';
 
 const tagsFile = (root: string) => join(workspaceDir(root), 'library', 'agent-tags.json');
 const readJson = (file: string): Record<string, unknown> | null => { try { return JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>; } catch { return null; } };
@@ -33,7 +33,7 @@ function migrate(root: string): void {
   const projects = listProjects(root);
   const lists = Object.fromEntries(projects.map((p) => {
     const agents = readJson(join(projectsDir(root), p, 'project.json'))?.agents;
-    return [p, Array.isArray(agents) ? agents.map(String) : null]; // null: every agent
+    return [p, Array.isArray(agents) ? agents.map((a) => currentAgentName(String(a))) : null]; // null: every agent
   }));
   const map: Record<string, string[]> = {};
   for (const name of usable(root)) {
@@ -46,7 +46,13 @@ function migrate(root: string): void {
 export function agentTags(root = ROOT): Record<string, string[]> {
   migrate(root);
   const agents = readJson(tagsFile(root))?.agents;
-  return Object.fromEntries(Object.entries(agents && typeof agents === 'object' ? agents : {}).map(([k, v]) => [k, cleanTags(v)]));
+  const map: Record<string, string[]> = {};
+  // A merged agent's tags go to the one that took its place, unless that one already has its own.
+  for (const [k, v] of Object.entries(agents && typeof agents === 'object' ? agents : {})) {
+    const name = currentAgentName(k);
+    if (name === k || !(name in map)) map[name] = cleanTags(v);
+  }
+  return map;
 }
 
 export function setAgentTags(name: string, tags: unknown, root = ROOT): string[] {

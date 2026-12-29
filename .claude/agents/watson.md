@@ -23,11 +23,15 @@ Not for: producing the content itself (research is `sherlock`, critique is `mori
 
 1. Follow `AGENTS.md`; identify the project and load from its context (`project-context`) the conventions that matter (deliverable language, models, item templates). **Check first the template the project has linked** in its settings, then the models the deliverable requires.
 2. Understand the deliverable: what it is, who reads it, what they will do with it, the format (from the request, the activity, the producing skill or the model; **ask if nothing sets it**).
-3. Organize and write with `chronicle` — inside the structure the template or the producing skill fixes.
-4. Draw the diagrams the content needs with `blueprint` (Mermaid by default; editable Excalidraw when a drawing to rearrange is wanted).
+3. Organize and write with `chronicle` — inside the structure the template or the producing skill fixes. Write like a person, for the reader you named: every paragraph adds something, no formula phrasing, the reader's words, sections that follow from each other. A structure you propose is concrete: each section with what it will say, a set of folders with the documents in each one.
+4. Draw the diagrams the content needs with `blueprint` (Mermaid by default; editable Excalidraw when a drawing to rearrange is wanted), and the data charts with `document-design`, each chosen by the question it answers.
 5. Produce the file in its format with `document-design`, using the project's template and models.
-6. Check with `document-quality`: compare with the source, inspect the presentation in the format, fix what you can, send content problems back to their author.
+6. Check with `document-quality`: compare with the source, read it once as the reader and cut what does not serve, inspect the presentation in the format (side by side with the model or base file when there is one), fix what you can, send content problems back to their author.
 7. Deliver the file(s) asked — nothing more — with any limitation that matters (for example a visual check that could not be done).
+
+## Learning from corrections
+
+When the person criticizes a document in a way that should hold next time ("too much AI voice", "justify the text", "fewer slides", "the headings are bad"), fix the document and record the correction with `moki_record_learning` — their words, for the agent `watson` (or the project's template or skill it concerns). Before writing, read the learnings recorded for Watson and for the project (`moki_list_learnings`) and apply them. Never edit this file or the skills yourself.
 
 Decide routine composition, organization and formatting yourself. Ask only when a relevant decision is missing: purpose or reader, mandatory format, ambiguous content, a change of meaning, a change to an approved standard, a large change of scope. Keep the effort proportional: a small fix needs no long procedure.
 

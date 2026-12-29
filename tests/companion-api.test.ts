@@ -8,6 +8,7 @@ import { ROOT } from '../scripts/lib/repo.mjs';
 import { createProject, type ToolKey } from '../scripts/lib/core.ts';
 import { mokiServer, saveServer } from '../scripts/lib/mcp.ts';
 import { createService } from '../desktop/service.ts';
+import { writeStoryReviewer } from './story-reviewer.ts';
 import { openCompanion, type Companion } from '../desktop/companion.ts';
 import { createCompanionApi } from '../desktop/companion-api.ts';
 import type { IdeChatRequest, IdeChatResult } from '../ide/companion-types.ts';
@@ -41,6 +42,7 @@ before(() => {
   cpSync(join(ROOT, 'agents'), join(root, 'agents'), { recursive: true });
   cpSync(join(ROOT, 'activities'), join(root, 'activities'), { recursive: true });
   writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '9.9.9' }));
+  writeStoryReviewer(root);
   createProject('acme', 'Acme', root);
   createProject('beta', 'Beta', root);
   writeFileSync(join(projects, 'acme', 'context', 'rules.md'), '# Rules\n');
@@ -279,7 +281,7 @@ test('operations from the panel: started, each step in its own terminal, moved o
   const svc = serviceRef;
   const op = svc.saveOperation({
     name: 'Fluxo QA', description: '', lanes: [],
-    steps: [{ id: 's1', agent: 'library:requirements-analyst', x: 20, y: 60 }, { id: 's2', agent: 'library:test-designer', x: 320, y: 60 }],
+    steps: [{ id: 's1', agent: 'library:story-reviewer', x: 20, y: 60 }, { id: 's2', agent: 'library:test-designer', x: 320, y: 60 }],
     links: [{ from: 's1', to: 's2', gate: 'approval', map: {} }],
   });
   svc.setProjectOperations('acme', [op.id]);
@@ -297,7 +299,7 @@ test('operations from the panel: started, each step in its own terminal, moved o
   assert.equal(launched.length, 1);
   // On Windows the request goes to a UTF-8 file (accents); either way it names the step's agent.
   const file = launched[0].prompt.match(/workspace\/projects\/acme\/temporary\/[^ ]+\.md/)?.[0];
-  assert.match(file ? readFileSync(join(root, file), 'utf8') : launched[0].prompt, /requirements-analyst/);
+  assert.match(file ? readFileSync(join(root, file), 'utf8') : launched[0].prompt, /story-reviewer/);
   let state = await call('operationRun', run.id) as { status: string; visits: { slot: string; status: string; terminal?: string; live?: boolean }[] };
   assert.deepEqual(state.visits.map((v) => [v.slot, v.status, v.terminal]), [['s1', 'running', 'vs-1']]);
   assert.equal(await call('showTerminal', run.id), true);

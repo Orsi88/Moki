@@ -52,6 +52,11 @@ export interface AgentContract { inputs: string[]; outputs: string[]; outcomes?:
 
 export interface Category { id: string; label: string; description: string; source: 'builtin' | 'custom' }
 
+// Built-in agents that were merged into another one: what was saved with the old name (operations, project
+// lists, favorites, learnings) follows the agent that took its place.
+export const RENAMED_AGENTS: Readonly<Record<string, string>> = { 'requirements-analyst': 'irene', 'round-reviewer': 'irene' };
+export const currentAgentName = (name: string): string => RENAMED_AGENTS[name] ?? name;
+
 export const builtinDir = (root = ROOT): string => join(root, 'agents');
 export const libraryDir = (root = ROOT): string => join(workspaceDir(root), 'library', 'agents');
 

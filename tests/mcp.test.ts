@@ -233,7 +233,7 @@ test('Gemini started by Moki gets this project\'s agents in <root>/.gemini/agent
   assert.match(reviewer, /name: reviewer/);
   assert.match(reviewer, /Read the story\./);
   assert.match(reviewer, /<!-- moki-agent -->/);
-  assert.equal(existsSync(join(agents, 'requirements-analyst.md')), true);
+  assert.equal(existsSync(join(agents, 'irene.md')), true);
 });
 
 test('a project skill already in .claude/skills is copied to .agents/skills once', () => {

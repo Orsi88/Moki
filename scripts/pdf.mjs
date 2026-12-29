@@ -45,7 +45,7 @@ export function styleCss(style = DEFAULT_STYLE, vars = {}) {
   ${box('bottom-right', s.footer.right)}
 }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: ${s.background}; }
-body { font-family: ${font}; font-size: ${s.font.size}pt; color: ${s.font.color}; line-height: 1.45; }
+body { font-family: ${font}; font-size: ${s.font.size}pt; color: ${s.font.color}; line-height: 1.45; }${s.font.align === 'justify' ? '\np, li { text-align: justify; }' : ''}
 h1 { font-size: ${s.font.size + 9.5}pt; color: ${s.accent}; border-bottom: 2px solid ${s.accent}; padding-bottom: 4px; }
 h2 { font-size: ${s.font.size + 3.5}pt; color: ${s.accent}; margin-top: 18pt; page-break-after: avoid; }
 h3 { font-size: ${s.font.size + 1}pt; margin-top: 12pt; page-break-after: avoid; }

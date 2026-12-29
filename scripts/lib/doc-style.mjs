@@ -21,7 +21,7 @@ export const STYLE_FILE = 'document-style.json';
 
 // The look the deliverables had before styles existed: nothing changes until the user sets one.
 export const DEFAULT_STYLE = Object.freeze({
-  font: { family: 'Calibri', size: 10.5, color: '#1A1A1A' },
+  font: { family: 'Calibri', size: 10.5, color: '#1A1A1A', align: 'left' }, // align: body text, 'left' or 'justify' (PDF and Word)
   accent: '#1F4E78', // titles and rules
   table: { header: '#1F4E78', headerText: '#FFFFFF', border: '#BFBFBF' },
   background: '#FFFFFF',
@@ -48,6 +48,7 @@ export function normalizeStyle(input, base = DEFAULT_STYLE) {
       family: typeof f.family === 'string' && FONTS.includes(f.family) ? f.family : base.font.family,
       size: number(f.size, 8, 16, base.font.size),
       color: color(f.color, base.font.color),
+      align: f.align === 'justify' || f.align === 'left' ? f.align : base.font.align ?? 'left',
     },
     accent: color(s.accent, base.accent),
     table: { header: color(tb.header, base.table.header), headerText: color(tb.headerText, base.table.headerText), border: color(tb.border, base.table.border) },

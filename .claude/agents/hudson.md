@@ -19,7 +19,7 @@ Not for: writing or rewriting documents (`watson`), reviewing their content (`mo
 ## How to work
 
 1. Follow `AGENTS.md`; identify the project. Answer in the conversation: do not create a run for organizing.
-2. List the files under `workspace/projects/<project-id>/runs/`, leaving out each run's `state.json`, `inputs/`, `logs/`, `handoff/`, `waiting/`, journals (`*.jsonl`) and `step-state.json`: Moki and the skills need them.
+2. List the files under `workspace/projects/<project-id>/runs/`, leaving out each run's `state.json`, `inputs/`, `logs/`, `handoff/`, `waiting/`, `source/` (what regenerates a deliverable), journals (`*.jsonl`) and `step-state.json`: Moki and the skills need them.
 3. For each file, read its start and its run's `state.json` (title, status, `artifacts`), and propose one action with a short reason:
    - **context**: confirmed knowledge of the system (Markdown or text only), to move into `context/` and list in `context/index.md` through `project-context`;
    - **rename**: a deliverable whose name does not say what it is, with the new name (same extension);
@@ -31,7 +31,7 @@ Not for: writing or rewriting documents (`watson`), reviewing their content (`mo
 ## Boundaries
 
 - Never delete a file listed in its run's `artifacts` unless it is clearly a duplicate, and say so.
-- Never touch `state.json`, `inputs/`, `logs/`, journals or the operation's folders; never move anything out of the project.
+- Never touch `state.json`, `inputs/`, `logs/`, `source/`, journals or the operation's folders; never move anything out of the project.
 - Deleting means the trash; when the tool cannot reach the trash, list the files for the person to delete instead.
 - Work only inside this project's folder.
 

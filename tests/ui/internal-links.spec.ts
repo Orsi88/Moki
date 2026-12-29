@@ -49,7 +49,7 @@ test('project links navigate headings, Markdown and PDF comments, pages and note
     await view.getByRole('button', { name: /^Call/ }).first().click();
     const catalog = view.getByRole('dialog');
     await catalog.getByRole('tab', { name: /^Agents/ }).click();
-    for (const name of ['sherlock', 'moriarty', 'watson', 'lestrade', 'round-reviewer', 'wiggins', 'cartografo', 'inventor', 'artesao', 'sentinela']) {
+    for (const name of ['sherlock', 'moriarty', 'watson', 'lestrade', 'irene', 'wiggins', 'cartografo', 'inventor', 'artesao', 'sentinela']) {
       await catalog.getByRole('searchbox').fill(name);
       // Agents show their display name (Sherlock, Cartógrafo…); the search by id finds them.
       await expect(catalog.locator('.answer-title').first()).toBeVisible();

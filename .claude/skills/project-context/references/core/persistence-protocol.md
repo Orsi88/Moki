@@ -11,7 +11,8 @@ Activities may span several sessions and several AI tools. There is **no shared 
 | History of activities | `workspace/projects/<project-id>/activity-log.md` |
 | Progress, pending items, approvals, artifacts of one execution | `workspace/projects/<project-id>/runs/<run-id>/state.json` |
 | Deliverables and evidence of one execution | `workspace/projects/<project-id>/runs/<run-id>/{outputs,evidence}/` |
-| Files that only help produce a deliverable (generator data, working data between steps, drafts) | `workspace/projects/<project-id>/runs/<run-id>/work/`, deleted for good when the run is completed |
+| The source that regenerates a final deliverable (the Markdown given to `npm run pdf`, the JSON of `npm run docx` or `xlsx`, a generator script written for it) | `workspace/projects/<project-id>/runs/<run-id>/source/`, kept with the deliverable |
+| Files that only help produce a deliverable (intermediate data, working data between steps, drafts, attempts) | `workspace/projects/<project-id>/runs/<run-id>/work/`, deleted for good when the run is completed |
 | Scratch files outside any run | `workspace/projects/<project-id>/temporary/` (not kept: deleted once used, and emptied when the project's terminals end) |
 
 Keep these separate: activity results never go into `context/`, and context is never edited from inside a run folder.
@@ -32,7 +33,7 @@ When the request says you are a step of a Moki operation, the operation's run fo
 
 - Do **not** create a run and do not change the operation's `state.json` (Moki updates it).
 - Read the request in `inputs/request.md` and the files of the step before (`outputs/<its step>/`, `handoff/<its step>.md`); earlier visits of your own step are your earlier work: continue from it.
-- Deliverables go to `outputs/<your step>/`. What the skill would record in its own `state.json` (current step, approvals, pending items, `sources`, results) goes into your handoff summary and, when the skill needs it on a later visit, into `outputs/<your step>/step-state.json`. Logs (such as a publication journal) go to `logs/<your step>-<name>`. Working files go to `work/` as usual.
+- Deliverables go to `outputs/<your step>/`. What the skill would record in its own `state.json` (current step, approvals, pending items, `sources`, results) goes into your handoff summary and, when the skill needs it on a later visit, into `outputs/<your step>/step-state.json`. Logs (such as a publication journal) go to `logs/<your step>-<name>`. The source that regenerates a deliverable goes to `source/<your step>/`; working files go to `work/` as usual.
 - Your skill's approval points still apply: ask the user in your terminal (Moki shows that you are waiting). An arrow with approval between steps is a separate decision and never replaces a gate of your skill that shows exact content (for example a publication preview).
 - Finish with the handoff, its first line `outcome: <result>` when your agent declares results.
 

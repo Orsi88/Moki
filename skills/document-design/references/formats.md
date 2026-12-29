@@ -23,11 +23,11 @@ Moki's viewer and its PDF export use a small renderer (`scripts/lib/markdown.mjs
 - Through `npm run docx -- write --data <document.json> --out <file.docx>`; inside the user's model with `--template <model.docx>` (its styles, header, footer and logo kept; `{{placeholders}}` filled). Read a model first with `npm run docx -- inspect <model.docx>`.
 - Use the model's or template's styles (Heading 1–3, Normal, Caption, table style); never direct formatting that fights them.
 - The generator writes headings (levels 0–3), paragraphs (optionally bold), tables (with a header row, or label/value rows), images with caption and width, and page breaks — nothing else. Long documents: a short contents paragraph at the top and page breaks before major parts; wide tables: split or transpose (there is no landscape section); header and footer come from the template or the model ({project}, {title}, {date}, {page}/{pages}).
-- Diagrams: the Word generator does not draw Mermaid or Excalidraw blocks, but it embeds images (`image` block). When a Word deliverable needs a diagram, agree with the user how to include it (for example a picture of the diagram, produced as working data in `work/`); the Markdown source keeps the diagram.
+- Diagrams: the Word generator does not draw Mermaid or Excalidraw blocks, but it embeds images (`image` block). When a Word deliverable needs a diagram, agree with the user how to include it (for example a picture of the diagram, kept in `source/` with the document JSON that embeds it); the Markdown source keeps the diagram.
 
 ## PDF
 
-- From Markdown through `npm run pdf -- <file.md> <file.pdf>` (local Edge/Chrome); the project's template sets fonts, colours, header, footer, logo and watermark; Mermaid, Excalidraw and math blocks are drawn as pictures.
+- From Markdown through `npm run pdf -- <file.md> <file.pdf>` (local Edge/Chrome); the project's template sets fonts, colours, alignment of the body text (left or justified), header, footer, logo and watermark; Mermaid, Excalidraw, math and chart blocks are drawn as pictures.
 - Check page breaks: a heading never alone at the bottom of a page, tables that continue keep their header, figures not cut, nothing outside the margins.
 
 ## Spreadsheet (.xlsx)

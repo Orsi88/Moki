@@ -43,7 +43,7 @@ An **operation** always opens its own start form instead, because each of its st
 | **Review, then design tests** | Both, with your approval in between. |
 | **Failure pre-analysis** | From your description and the log: where it probably fails, and a direction for the developers. |
 | **Build test evidence** | From the work item and the recordings, an evidence spreadsheet and Word document. |
-| **Register items with Lestrade** | Bugs, tasks, impediments or any item type of Azure DevOps or Jira, from your material, after you approve the preview. |
+| **Register items with Lestrade** | Bugs, tasks, impediments or any item type of Azure DevOps or Jira, from your material: the text ready to paste, or created after you approve the preview. |
 | **Investigate with Sherlock** | Deep research with references you can check, delivered as a dossier. |
 | **Cross-examine with Moriarty** | A critical review of a deliverable, with ranked findings and a verdict. |
 | **Write a document with Watson** | Any document, organized, designed and checked, with diagrams. |

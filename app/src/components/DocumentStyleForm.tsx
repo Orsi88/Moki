@@ -21,7 +21,7 @@ const sizeLabel = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 
 const FormatBadge = ({ format }: { format: string }) => <span className={`ds-format ds-format-${format}`}>{format.toUpperCase()}</span>;
 
 const DEFAULT: DocumentStyle = {
-  font: { family: 'Calibri', size: 10.5, color: '#1A1A1A' },
+  font: { family: 'Calibri', size: 10.5, color: '#1A1A1A', align: 'left' },
   accent: '#1F4E78',
   table: { header: '#1F4E78', headerText: '#FFFFFF', border: '#BFBFBF' },
   background: '#FFFFFF',
@@ -276,6 +276,13 @@ export function DocumentStyleForm() {
               <span className="label">{t('Size')}</span>
               <input type="number" min={8} max={16} step={0.5} value={style.font.size} onChange={(e) => patch('font', { size: Number(e.target.value) || 10.5 })} />
             </label>
+            <label className="field">
+              <span className="label">{t('Alignment')}</span>
+              <select value={style.font.align} onChange={(e) => patch('font', { align: e.target.value === 'justify' ? 'justify' : 'left' })}>
+                <option value="left">{t('Left')}</option>
+                <option value="justify">{t('Justified')}</option>
+              </select>
+            </label>
             {colour(t('Text'), style.font.color, (v) => patch('font', { color: v }))}
             {colour(t('Titles'), style.accent, (v) => set('accent', v))}
           </div>
@@ -364,7 +371,7 @@ function Page({ style: s, project }: { style: DocumentStyle; project: string }) 
       <main>
         <h1 style={{ color: s.accent, borderColor: s.accent }}>{title}</h1>
         <h2 style={{ color: s.accent }}>{t('Summary')}</h2>
-        <p>{t('Three user stories were reviewed. Two need clearer acceptance criteria before the tests are designed.')}</p>
+        <p style={{ textAlign: s.font.align }}>{t('Three user stories were reviewed. Two need clearer acceptance criteria before the tests are designed.')}</p>
         <table style={{ borderColor: s.table.border }}>
           <thead><tr>{[t('ID'), t('Finding'), t('Severity')].map((h) => <th key={h} style={{ background: s.table.header, color: s.table.headerText, borderColor: s.table.border }}>{h}</th>)}</tr></thead>
           <tbody>

@@ -14,7 +14,8 @@ import { buildXlsx, readXlsx, fillXlsx, xlsxSheets } from '../scripts/xlsx.mjs';
 import { buildDocx, inspectDocx } from '../scripts/docx.mjs';
 import { unzip } from '../scripts/lib/zip.mjs';
 import { checkPreAnalysis, checkMissingInfo, checkTestCases, checkReviewMatrix } from '../scripts/check-output.mjs';
-import { markdownToHtml } from '../scripts/pdf.mjs';
+import { markdownToHtml, styleCss } from '../scripts/pdf.mjs';
+import { DEFAULT_STYLE, normalizeStyle } from '../scripts/lib/doc-style.mjs';
 import { buildPrompt, cleanPath, copyToInbox, isUsable } from '../scripts/lib/core.ts';
 import { activitySkills, listActivities } from '../scripts/lib/activities.ts';
 import { claudeSubagent, isUsableAgent, listAgents } from '../scripts/lib/agents.ts';
@@ -154,17 +155,41 @@ test('artifact check', () => {
   assert.deepEqual(flagged, ['workspace/projects/acme/runs/r1/state.json', 'dist/chat/all.md', 'docs/report.pdf', 'scripts/run.log', 'config/.env', 'random-folder/file.md']);
 });
 
-test('secret check', () => {
-  const fakeAws = 'AKIA' + 'ABCDEFGHIJKLMNOP';
-  const fakeGh = 'ghp_' + 'a'.repeat(36);
-  const fakeKey = '-----BEGIN ' + 'PRIVATE KEY-----';
-  const fakePwd = 'password' + ' = "' + 'S3cretValue!' + '"';
-  const fakeUrl = 'https://' + 'admin:hunter22@' + 'db.example.com';
-  for (const line of [fakeAws, fakeGh, fakeKey, fakePwd, fakeUrl]) {
-    assert.equal(scanText(line).length > 0, true, line);
+test('secret check: every credential format is found, by its own pattern', () => {
+  // Built by parts, so this file never holds a real-looking credential for the check itself.
+  const samples = {
+    'private key': '-----BEGIN ' + 'PRIVATE KEY-----',
+    'AWS access key id': 'AKIA' + 'ABCDEFGHIJKLMNOP',
+    'GitHub token': 'ghp_' + 'a'.repeat(36),
+    'Anthropic API key': 'sk-' + 'ant-' + 'a'.repeat(24),
+    'OpenAI API key': 'sk-' + 'proj-' + 'a'.repeat(40),
+    'Google API key': 'AIza' + 'a'.repeat(35),
+    'Slack token': 'xox' + 'b-' + '1234567890-abc',
+    'Atlassian API token': 'ATATT' + 'a'.repeat(44),
+    'JSON Web Token': 'eyJ' + 'a'.repeat(12) + '.eyJ' + 'b'.repeat(12) + '.' + 'c'.repeat(12),
+    'URL with embedded credentials': 'https://' + 'admin:hunter22@' + 'db.example.com',
+    'hard-coded password': 'password' + ' = "' + 'S3cretValue!' + '"',
+  };
+  for (const [label, line] of Object.entries(samples)) {
+    assert.ok(scanText(line).some((f) => f.label === label), `${label}: ${line}`);
   }
   assert.equal(scanText('password: "<from env QA_PASSWORD>"').length, 0);
-  assert.equal(scanText(`${fakeAws} qa-agents:allow-secret`).length, 0);
+  assert.equal(scanText('a sketch of the ask-anthropic flow, eyJ alone, xoxo').length, 0);
+  assert.equal(scanText(`${samples['AWS access key id']} qa-agents:allow-secret`).length, 0);
+});
+
+test('templates: body text left-aligned by default, justified in the PDF and in Word when the template says so', () => {
+  assert.equal(normalizeStyle({}).font.align, 'left');
+  assert.equal(normalizeStyle({ font: { align: 'center' } }).font.align, 'left', 'only left or justify');
+  const justified = normalizeStyle({ font: { align: 'justify' } });
+  assert.equal(justified.font.align, 'justify');
+  assert.equal(normalizeStyle({ font: { size: 12 } }, justified).font.align, 'justify', 'kept from the base style');
+  assert.match(styleCss(justified), /p, li \{ text-align: justify; \}/);
+  assert.doesNotMatch(styleCss(DEFAULT_STYLE), /text-align: justify/);
+  const doc = { blocks: [{ type: 'paragraph', text: 'x' }] };
+  const styles = (style) => unzip(buildDocx(doc, { style }).buffer).get('word/styles.xml').toString();
+  assert.match(styles(justified), /w:styleId="Normal"><w:name w:val="Normal"\/><w:qFormat\/><w:pPr><w:jc w:val="both"\/>/);
+  assert.doesNotMatch(styles(DEFAULT_STYLE), /w:val="both"/);
 });
 
 test('state schema', () => {
