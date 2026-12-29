@@ -3,7 +3,7 @@ name: chronicle
 description: Information architecture and writing of any deliverable - investigation dossiers, analysis reports, executive summaries, technical notes, decision memos, incident reports, requirements reviews, test scenarios and cases, evidence documents, tracker items and any other document - turning the content the specialists produced into a coherent reading sequence for its reader - the question it answers, what the reader must do with it, the answer early, related information grouped, conditions next to what they qualify, overview apart from depth, headings that orient, appendices with traceability - while keeping every fact, figure, citation and confidence label as given and respecting the mandatory structure of templates and of the producing skill. Use when a document must be written, organized or restructured (Watson runs it, with document-design, blueprint and document-quality).
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   status: draft
   category: documentation
   phase: "2"
@@ -47,8 +47,8 @@ Optional:
 Step ids are used in `state.json` (as sub-steps of the producing skill's step when called by another skill).
 
 1. **`brief`** — Read all the content. Identify the kind of deliverable, the purpose, the reader and the reading mode; the mandatory structure if any (template, model, producing skill's contract). Ask only what is missing and matters (purpose or reader unclear, ambiguous content, a change of meaning, a change of an approved standard, a large change of scope); otherwise decide.
-2. **`organize`** — Classify the content (conclusions, evidence, risks, decisions, caveats, pending points), choose the order and the sections, and for each piece of information its form (prose, list, numbered steps, table, callout, diagram). With a fixed structure, map the content onto it; content without a place goes to an appendix or back to the author as a question, never dropped silently. Show the outline for approval **only** for a long document of a new kind with no fixed structure; routine decisions are taken without asking.
-3. **`write`** — Write top-down with the [organization rules](references/organization-rules.md): the answer early when the purpose allows, connected paragraphs for reasoning (no document made only of fragments), the forms chosen in step 2. Diagrams through `blueprint`.
+2. **`organize`** — Classify the content (conclusions, evidence, risks, decisions, caveats, pending points), choose the order and the sections, and for each piece of information its form (prose, list, numbered steps, table, callout, diagram). With a fixed structure, map the content onto it; content without a place goes to an appendix or back to the author as a question, never dropped silently. Show the outline for approval **only** for a long document of a new kind with no fixed structure; routine decisions are taken without asking. An outline or a structure proposal is concrete: each section with one line of what it will say and where that comes from; a proposal for folders or a set of documents shows the tree with the actual documents in each place — never only abstract names.
+3. **`write`** — Write top-down with the [organization rules](references/organization-rules.md): the answer early when the purpose allows, connected paragraphs for reasoning (no document made only of fragments), sections linked into one line of reasoning, the forms chosen in step 2, and the rules of [writing like a person](references/organization-rules.md#write-like-a-person). Diagrams through `blueprint`; data charts through `document-design`.
 4. **`hand-over`** — Pass the text to `document-design` for format and look, then to `document-quality` for the final check (Watson runs them in sequence).
 
 ## Rules and constraints
@@ -64,7 +64,8 @@ Step ids are used in `state.json` (as sub-steps of the producing skill's step wh
 
 - The first section says what the document answers (and the answer, when the purpose allows), with the overall confidence when the content has one.
 - Every fact, figure, id, citation, locator, confidence label and condition of the content is present and identical; nothing was added.
-- The reading flows: related information together, conditions next to what they qualify, overview before depth; no section is only disconnected fragments.
+- The reading flows: related information together, conditions next to what they qualify, overview before depth; no section is only disconnected fragments, and each section follows from the one before.
+- No paragraph only repeats another; no formula phrasing; no term from the method or the working notes left for the reader.
 - A fixed structure is complete and unchanged.
 
 ## Output format

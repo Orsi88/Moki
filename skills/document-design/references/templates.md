@@ -12,7 +12,7 @@ Two kinds of "template" decide how a deliverable looks and what it must contain.
 
 1. **First, the project's linked template**: `project.json` › `template` (chosen in the project settings). If it still applies, use it.
 2. Else the template without tags, else the first that applies to the project (the generators do this by themselves).
-3. Another Moki template only when the user asks for it or the deliverable requires it: write that template's `style` to the run's `work/` folder and pass it with `--style`.
+3. Another Moki template only when the user asks for it or the deliverable requires it: write that template's `style` to the run's `source/` folder, beside the source it styles, and pass it with `--style`.
 4. The model required by the activity or the producing skill (for example the evidence models) always applies to its structure.
 
 ## Base files

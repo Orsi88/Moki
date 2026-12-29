@@ -41,6 +41,7 @@ export interface ProjectSummary {
   defaults: ProjectDefault[]; // what an AI opened in the project without a choice starts with
   startInstructions: string; // sent with that start only
   cleanOutputsAfterContext: boolean; // a finished run's outputs/ go to the trash once its deliverables are in context/
+  notify: boolean; // notices about this project (chat answers, activities, operation steps)
   pinnedActivities: string[]; // activities pinned to this project's panel (the pin, not the workspace's star)
 }
 // A tag shares context between projects: the context of the projects with it and the files marked with it.
@@ -199,7 +200,7 @@ export interface OperationVisit {
   live?: boolean; // running, with its terminal open in this session
   activityAt?: number; // running: when it last showed life (its terminal printed, or it wrote a file), in ms
 }
-export type OperationChatKind = 'started' | 'question' | 'answer' | 'done' | 'waiting' | 'approved' | 'rejected' | 'decision' | 'decided'
+export type OperationChatKind = 'started' | 'question' | 'answer' | 'done' | 'waiting' | 'approved' | 'arrived' | 'rejected' | 'decision' | 'decided'
   | 'failed' | 'retried' | 'reopened' | 'accepted' | 'paused' | 'resumed' | 'ended' | 'cancelled' | 'log';
 export interface OperationChatMessage { at: string; kind: OperationChatKind; slot?: string; text?: string; files?: string[] }
 export interface OperationDecision { kind: 'path' | 'limit'; from: string; outcome?: string; options: { to: string; when: string }[] }
@@ -244,7 +245,7 @@ export interface DocumentTemplate {
   appliesTo: string[]; usedBy: string[]; defaultOf: string[]; // project ids
 }
 export interface DocumentStyle {
-  font: { family: string; size: number; color: string };
+  font: { family: string; size: number; color: string; align: 'left' | 'justify' };
   accent: string;
   table: { header: string; headerText: string; border: string };
   background: string;
@@ -260,7 +261,9 @@ export interface TerminalRef { id: string; title: string; tool?: string }
 export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: string; tools?: { name: string; summary: string; ok?: boolean }[]; error?: string; label?: string; attachments?: string[]; labs?: string[] }
 // A file named in a chat (desktop/chat-files.ts): its path in the project and whether it can be opened.
 export interface ChatFile { ref: string; path: string; name: string; status: 'ok' | 'missing' | 'other-project' | 'outside'; image: boolean }
-export interface ChatRecord { id: string; tool: string; model?: string; sessionId?: string; title: string; created: string; updated: string; messages: ChatMessage[] }
+// queue: messages written while an answer was coming (desktop/chat-conversations.ts); queuePaused: waiting for Continue.
+export interface QueuedMessage { id: string; text: string; at: string; label?: string; attachments?: string[] }
+export interface ChatRecord { id: string; tool: string; model?: string; sessionId?: string; title: string; created: string; updated: string; messages: ChatMessage[]; queue?: QueuedMessage[]; queuePaused?: boolean }
 export interface ChatState { record: ChatRecord; busy: boolean; error?: string }
 export interface ArtifactStatus { url: string; loading: boolean; error: string }
 export type Invocation = { kind: 'activity' | 'agent' | 'skill' | 'operation'; id: string; label: string };
@@ -305,7 +308,7 @@ export interface GlobalItems {
 }
 export interface GlobalAgentDetail { name: string; description: string; file: string; text: string; html: string; contract?: AgentContract }
 // Status bar (desktop/usage.ts): plan usage of the AI tools and memory of the computer, of Moki and, apart, of each project's terminals.
-export interface PlanUsage { tool: 'claude' | 'codex'; label: string; windows: { label: string; percent: number; resetsAt: number | null }[]; error?: string }
+export interface PlanUsage { tool: 'claude' | 'codex'; label: string; windows: { label: string; percent: number; resetsAt: number | null }[]; state: 'ok' | 'signed-out' | 'expired' | 'unavailable'; error?: string }
 export interface Usage {
   plans: PlanUsage[];
   // bytes is the figure of the bar (kind: 'pss' on Linux, 'private' on Windows, 'rss' elsewhere); rssBytes / appRss are always the RSS.
@@ -334,6 +337,11 @@ export interface Bridge {
   call(method: string, ...args: unknown[]): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
   onChatShortcut?: (callback: (key: 'chat' | 'call') => void) => () => void;
   onChatChanged?: (callback: (project: string, id: string) => void) => () => void;
+  onNotice?: (callback: (notice: unknown) => void) => () => void; // app/src/notices.ts
+  showMain?: () => void; // a notice was clicked: the main window comes to the front
+  // app/src/voice.ts: a Whisper model for the microphone, ready or downloaded once the person agreed (desktop/voice-models.ts).
+  voiceModel?: (action: 'status' | 'download', model: string) => Promise<{ ok: true; value: { ready: boolean; size: number } } | { ok: false; error: string }>;
+  onVoiceProgress?: (callback: (p: { model: string; done: number; total: number }) => void) => () => void;
   filePath(file: File): string;
   watch(project: string | null): Promise<boolean>;
   onChanged(callback: (project: string) => void): () => void;
@@ -425,8 +433,18 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 }
 
 // An account of an AI tool (desktop/ai-accounts.ts): a profile folder; the active one is used by everything Moki starts.
+// Mirrors scripts/lib/preferences.ts and desktop/app-update.ts.
+export const NOTIFY_SOUNDS = ['off', 'silent', 'chime', 'bell', 'pop', 'double'] as const;
+export type NotifySound = typeof NOTIFY_SOUNDS[number];
+export interface Preferences { imagesFolder: string; exportFolder: string; markdownOpens: 'edit' | 'preview'; deliverableLanguage: string;
+  notifyChat: NotifySound; notifyActivities: NotifySound; notifyOperations: NotifySound; voiceModel: 'base' | 'small'; voiceName: string; voiceRate: number }
+export const DELIVERABLE_LANGUAGES = ['English', 'Portuguese (pt-BR)', 'Spanish'] as const;
+export interface UpdateInfo { current: string; latest: string; newer: boolean; page: string; installable: boolean }
 export interface AiAccount { id: string; name: string; email: string; signedIn: boolean; active: boolean; hidden: boolean }
 export interface AiAccounts { tool: string; label: string; accounts: AiAccount[] }
+// desktop/ai-accounts.ts: asked to the tool itself; login is there while a sign-in runs (url: the sign-in page, once known).
+export type AuthState = 'signed-in' | 'signed-out' | 'expired' | 'unavailable';
+export interface AuthStatus { state: AuthState; checkedAt: number; login?: { url: string } }
 
 // Evolution (Mycroft, scripts/lib/evolution.ts): an item's versions, the change waiting for the person, what they taught it.
 export type EvolutionKind = 'agent' | 'skill' | 'activity';
@@ -450,12 +468,16 @@ export const api = {
   approveVersion: (kind: EvolutionKind, name: string, id: string, project?: string) => call<Evolution>('approveVersion', kind, name, id, project),
   declineVersion: (kind: EvolutionKind, name: string, id: string) => call<Evolution>('declineVersion', kind, name, id),
   revertVersion: (kind: EvolutionKind, name: string, version: number, project?: string) => call<Evolution>('revertVersion', kind, name, version, project),
-  teach: (kind: EvolutionKind, name: string, text: string, project?: string) => call<Evolution>('teach', kind, name, text, project),
+  teach: (kind: EvolutionKind, name: string, text: string, project?: string, source?: string) => call<Evolution>('teach', kind, name, text, project, source),
   dismissTeaching: (kind: EvolutionKind, name: string, id: string, project?: string) => call<Evolution>('dismissTeaching', kind, name, id, project),
   aiAccounts: () => call<AiAccounts[]>('aiAccounts'),
   useAiAccount: (tool: string, id: string) => call<AiAccounts[]>('useAiAccount', tool, id),
   hideAiAccount: (tool: string, id: string, on: boolean) => call<AiAccounts[]>('hideAiAccount', tool, id, on),
   addAiAccount: (tool: string, name: string) => call<AiAccounts[]>('addAiAccount', tool, name),
+  aiAccountStatus: (tool: string, id: string, refresh = false) => call<AuthStatus>('aiAccountStatus', tool, id, refresh),
+  aiAccountLogin: (tool: string, id: string) => call<{ url: string }>('aiAccountLogin', tool, id),
+  aiAccountLoginCode: (tool: string, id: string, code: string) => call<void>('aiAccountLoginCode', tool, id, code),
+  aiAccountLoginCancel: (tool: string, id: string) => call<void>('aiAccountLoginCancel', tool, id),
   onChatShortcut: (callback: (key: 'chat' | 'call') => void) => window.qa?.onChatShortcut?.(callback) ?? (() => {}),
   chats: (project: string) => call<{ id: string; tool: string; title: string; updated: string }[]>('chats', project),
   chatState: (project: string, id: string) => call<ChatState>('chatState', project, id),
@@ -471,6 +493,9 @@ export const api = {
   chatFiles: (project: string, refs: string[], id?: string) => call<ChatFile[]>('chatFiles', project, refs, id),
   saveAttachment: (project: string, name: string, data: Uint8Array) => call<string>('saveAttachment', project, name, data),
   chatStop: (project: string, id: string) => call<boolean>('chatStop', project, id),
+  chatQueueEdit: (project: string, id: string, item: string, text: string) => call<ChatState>('chatQueueEdit', project, id, item, text),
+  chatQueueRemove: (project: string, id: string, item: string) => call<ChatState>('chatQueueRemove', project, id, item),
+  chatQueueResume: (project: string, id: string, language: string) => call<ChatState>('chatQueueResume', project, id, language),
   removeChat: (project: string, id: string) => call<boolean>('removeChat', project, id),
   chatRequest: (req: LaunchRequest) => call<{ prompt: string }>('chatRequest', req),
   onChatChanged: (callback: (project: string, id: string) => void) => window.qa?.onChatChanged?.(callback) ?? (() => {}),
@@ -612,6 +637,17 @@ export const api = {
   copyPath: (project: string, path: string) => call<string>('copyPath', project, path),
   fullPath: (project: string, path: string) => call<string>('fullPath', project, path),
   savePastedImage: (project: string, data: Uint8Array, type: string) => call<string>('savePastedImage', project, data, type),
+  // Settings › General (the workspace's preferences.json) and Moki's own updates (desktop/app-update.ts).
+  preferences: () => call<Preferences>('preferences'),
+  setPreference: <K extends keyof Preferences>(key: K, value: Preferences[K]) => call<Preferences>('setPreference', key, value),
+  choosePreferenceFolder: () => call<Preferences | null>('choosePreferenceFolder'),
+  checkUpdate: (now = false) => call<UpdateInfo>('checkUpdate', now),
+  installUpdate: () => call<{ version: string }>('installUpdate'),
+  // Pictures of a Markdown document: pasted into images/ beside it (the relative path for its ![](…)), their moki-file://
+  // URLs by ref (app/src/doc-images.ts), and the pictures an older document holds inside it taken out to files.
+  saveDocImage: (project: string, path: string, data: Uint8Array, type: string) => call<string>('saveDocImage', project, path, data, type),
+  docImages: (project: string, refs: string[]) => call<{ urls?: Record<string, string> }>('docImages', project, refs),
+  extractDocImages: (project: string, path: string) => call<{ extracted: number }>('extractDocImages', project, path),
   copyText: (text: string) => call<boolean>('copyText', text),
   openWithApps: (project: string, path: string) => call<OpenWithApps>('openWithApps', project, path),
   openWith: (project: string, path: string, app: string) => call<boolean>('openWith', project, path, app),
@@ -658,10 +694,10 @@ export const api = {
   importOperationPick: () => call<{ id: string; name: string; exists: boolean; agents: { name: string; status: 'new' | 'same' | 'different' }[] } | null>('importOperationPick'),
   importOperationApply: (mode: 'replace' | 'copy') => call<{ id: string; kept: string[] }>('importOperationApply', mode),
   operationPlan: (project: string, id: string) => call<OperationPlan>('operationPlan', project, id),
-  startOperation: (project: string, id: string, req: { tools: Record<string, string>; answers: OperationAnswer[]; context: string }) => call<OperationRun>('startOperation', project, id, req),
+  startOperation: (project: string, id: string, req: { tools: Record<string, string>; answers: OperationAnswer[]; context: string; background?: string }) => call<OperationRun>('startOperation', project, id, req),
   operationRuns: (project: string) => call<OperationRun[]>('operationRuns', project),
   operationRun: (project: string, run: string) => call<OperationRun>('operationRun', project, run),
-  operationOutputs: (project: string, run: string, slot: string) => call<{ path: string; name: string; size: number }[]>('operationOutputs', project, run, slot),
+  operationOutputs: (project: string, run: string, slot: string, source = false) => call<{ path: string; name: string; size: number }[]>('operationOutputs', project, run, slot, source),
   // Moves the project's operations on: steps start out of sight, done steps close their terminal.
   driveOperations: (project: string, language: string) => call<{ run: string; step: string }[]>('driveOperations', project, language),
   acceptOperationStep: (project: string, run: string, outcome = '') => call<OperationRun>('acceptOperationStep', project, run, outcome),
@@ -672,6 +708,8 @@ export const api = {
   pauseOperation: (project: string, run: string, paused: boolean) => call<OperationRun>('pauseOperation', project, run, paused),
   cancelOperation: (project: string, run: string) => call<OperationRun>('cancelOperation', project, run),
   rejectOperationStep: (project: string, run: string, notes: string, redo: boolean, files: string[] = []) => call<OperationRun>('rejectOperationStep', project, run, notes, redo, files),
+  operationReviewComments: (project: string, run: string) => call<{ file: string; page?: number; quote?: string; text: string; replies: string[] }[]>('operationReviewComments', project, run),
+  rejectWithComments: (project: string, run: string, notes: string, files: string[] = []) => call<OperationRun>('rejectWithComments', project, run, notes, files),
   retryOperationStep: (project: string, run: string, ai = '') => call<string>('retryOperationStep', project, run, ai),
   answerOperationStep: (project: string, run: string, text: string, files: string[] = []) => call<{ sent: 'terminal' | 'reopened' }>('answerOperationStep', project, run, text, files),
   reopenOperationStep: (project: string, run: string) => call<string>('reopenOperationStep', project, run),
@@ -701,7 +739,7 @@ export const api = {
   removeProjectItem: (project: string, kind: 'skill' | 'agent', name: string, allowClaudeWrite = false) => call<{ backup?: string }>('removeProjectItem', project, kind, name, allowClaudeWrite),
   globalItems: () => call<GlobalItems>('globalItems'),
   // name, defaults and startInstructions are written only when given.
-  setupProject: (project: string, req: { name?: string; description: string; linkedSkills: string[]; agents?: string[]; contextFiles?: string[]; folders?: string[]; defaults?: ProjectDefault[]; startInstructions?: string; cleanOutputsAfterContext?: boolean }) => call<ProjectSummary>('setupProject', project, req),
+  setupProject: (project: string, req: { name?: string; description: string; linkedSkills: string[]; agents?: string[]; contextFiles?: string[]; folders?: string[]; defaults?: ProjectDefault[]; startInstructions?: string; cleanOutputsAfterContext?: boolean; notify?: boolean }) => call<ProjectSummary>('setupProject', project, req),
   readPlan: (project: string) => call<Plan | null>('readPlan', project),
   globalAgent: (name: string) => call<GlobalAgentDetail>('globalAgent', name),
   saveGlobalAgent: (name: string, text: string) => call<boolean>('saveGlobalAgent', name, text),

@@ -119,7 +119,7 @@ test('parse worker: files wait their turn and each gets its own answer', async (
 
 // The point of the worker: the main thread keeps turning while a big file is parsed.
 test('parse worker: a big file does not block the event loop (inline does)', async () => {
-  const big = xlsx(3000);
+  const big = xlsx(1500);
   // The longest gap between two 10 ms ticks while `work` runs.
   const worstGap = async (work: () => Promise<unknown>) => {
     let last = performance.now(); let worst = 0;

@@ -195,9 +195,11 @@ test('MCP: initialize, tools/list, tools/call, and every call is logged', async 
   assert.equal(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
   const list = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } };
   assert.deepEqual(list.result.tools.map((t) => t.name), ['moki_get_project', 'moki_list_resources', 'moki_search_knowledge', 'moki_get_resource', 'moki_get_context', 'moki_get_agent',
-    'moki_record_learning', 'moki_list_learnings', 'moki_get_evolution', 'moki_propose_version', 'moki_lab_create', 'moki_lab_get', 'moki_lab_patch']);
-  // The evolution tools write only to the evolution registry; the lab tools only to the project's .labs/.
-  assert.deepEqual(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['moki_record_learning', 'moki_propose_version', 'moki_lab_create', 'moki_lab_patch']);
+    'moki_record_learning', 'moki_list_learnings', 'moki_get_evolution', 'moki_propose_version', 'moki_lab_create', 'moki_lab_get', 'moki_lab_patch',
+    'moki_word_open', 'moki_word_read', 'moki_word_edit']);
+  // The evolution tools write only to the evolution registry; the lab tools only to the project's .labs/; the Word tool only
+  // to a document of the project open in Word.
+  assert.deepEqual(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['moki_record_learning', 'moki_propose_version', 'moki_lab_create', 'moki_lab_patch', 'moki_word_edit']);
   const call = async (name: string, args: object) => ((await handle({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } })) as { result: { content: { text: string }[]; isError: boolean } }).result;
   assert.equal(JSON.parse((await call('moki_get_project', {})).content[0].text).id, 'acme');
   assert.match((await call('moki_search_knowledge', { query: 'renewal' })).content[0].text, /business-rules\.md/);

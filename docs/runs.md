@@ -49,6 +49,7 @@ Hudson is also an agent: in a terminal, ask it to organize the project and it sh
 Scratch files are not kept: once used, they are **deleted for good** (not sent to the trash).
 
 - A finished run's `work/` folder is deleted as soon as the run is completed or cancelled (and, if Moki was closed then, when the project opens).
+- Its `source/` folder stays: it keeps what generates each deliverable (the Markdown of a PDF, the JSON of a Word or Excel file, a generator script), so a later change regenerates it instead of redoing it. In an operation, each step's sources show under its files as **To generate again**.
 - `temporary/` (requests sent to the AI, pasted screenshots, inspection renders) is emptied when the project's last AI terminal ends, and when the project opens with none of its terminals running.
 - The workspace's own scratch files (launch requests, MCP configuration for a terminal) are deleted when Moki starts and when its terminals end.
 - Optional, in the project's settings (**Cleanup**): a finished activity's `outputs/` folder goes to the trash when the project opens, once every file it delivered is in `context/` (moved there, or an identical copy). It is off by default.

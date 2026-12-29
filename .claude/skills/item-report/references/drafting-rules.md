@@ -4,13 +4,19 @@ Used to fill the project's template for the chosen item type. The template wins 
 
 ## Every item
 
+- **Voice**: written as the person who opens the item — impersonal or in the first person ("Ao editar a conta e adicionar membros, o sistema…"); never about the tester in the third person ("a QA identificou", "foi constatado pela equipe de testes").
+- **Scope**: the problem at the scope the person stated. The users, groups, records and values of their test are how to reproduce it, not conditions ("only with group X") — unless the person says it happens only there. Never narrow it ("only the time zone" when it is any data from the system) or widen it beyond what was seen.
+- **Which system fails**: from the person or the evidence (where the error is logged, which system answers the error). With two systems involved and nothing that says which one fails, ask.
+- **A short description first**: one or two sentences of what happens and where, before the steps, so the reader understands the problem before reproducing it.
+- **The project's conventions** from its context: the evidence code for a recording or print, the title pattern, the item list where items are kept.
+
 | Part | Source | If missing |
 |---|---|---|
 | Title | the template's pattern; else a short statement of the subject ("[Module] what" for problems) | ask for what the title needs |
-| Description | the material: the need, the problem it addresses or the work to do, in the material's terms | ask; never fill with general knowledge |
+| Description | the material: a short statement of what happens, then the need, the problem it addresses or the work to do, in the material's terms | ask; never fill with general knowledge |
 | Acceptance condition or expected outcome | the material, a requirement or a confirmed definition — cited | leave it out if the template allows; else ask |
 | Fields of the template (area, iteration, owner, priority, effort, parent…) | the material or the user | ask; never estimate effort or choose an owner |
-| Links | the MF or story, the parent item, the test case, the run, related items | omit the links that do not exist |
+| Links | those the template has or the person names (MF or story, parent item, test case) | omit them; never add a related-items section by habit |
 | Attachments | files the QA names (masked) | — |
 
 ## Problem items

@@ -95,6 +95,14 @@ export const IconPlay = ({ size }: IconProps) => (
 export const IconPresent = ({ size }: IconProps) => (
   <svg {...base(size)}><path d="M3 4h18M4 4v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4" /><path d="M12 15v3M8.5 21l3.5-3 3.5 3" /><path d="M10 7.5v4l3.5-2z" /></svg>
 );
+// The chat's microphone (speak instead of typing).
+export const IconMic = ({ size }: IconProps) => (
+  <svg {...base(size)}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></svg>
+);
+// Read an answer aloud.
+export const IconSpeaker = ({ size }: IconProps) => (
+  <svg {...base(size)}><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg>
+);
 export const IconPause = ({ size }: IconProps) => (
   <svg {...base(size)}><path d="M8 5v14M16 5v14" /></svg>
 );
@@ -137,6 +145,10 @@ export const IconProgress = ({ size }: IconProps) => (
 );
 export const IconRefresh = ({ size }: IconProps) => (
   <svg {...base(size)}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
+);
+// Moki's update: a circle closing on an arrow down.
+export const IconUpdate = ({ size }: IconProps) => (
+  <svg {...base(size)}><path d="M20 12a8 8 0 1 1-3-6.2M20 4v4h-4" /><path d="M12 8v7M9 12.5l3 3 3-3" /></svg>
 );
 export const IconMemory = ({ size }: IconProps) => (
   <svg {...base(size)}><rect x="3" y="7" width="18" height="10" rx="1.5" /><path d="M7 11v2M11 11v2M15 11v2M7 17v3M12 17v3M17 17v3" /></svg>

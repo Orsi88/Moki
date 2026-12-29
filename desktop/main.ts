@@ -3,6 +3,7 @@
 // the embedded terminals, and watches the open project folder so files written
 // by the AI tools appear live.
 
+import { downloadModel, isVoiceModel, modelReady, modelSize, serveVoice, VOICE_SCHEME } from './voice-models.ts';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { existsSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -11,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { ROOT, workspaceDir } from '../scripts/lib/repo.mjs';
 import { TOOLS, isProject, isTool, linkedFolders, projectRepository, projectSummary, projectsDir, which, type ToolKey } from '../scripts/lib/core.ts';
 import { folderArg } from './shell-folder.ts';
-import { callService, createService, servedFile, type CallResult } from './service.ts';
+import { callService, createService, servedFile, servedImages, type CallResult } from './service.ts';
 import { FILE_SCHEME, createFileGrants } from './file-protocol.ts';
 import { PREVIEW_SCHEME, createPreviewGrants } from './html-preview.ts';
 import { watchProject } from './project-watch.ts';
@@ -19,6 +20,7 @@ import { launchInTerminal, launchTool, openFolder } from './launcher.ts';
 import { notebookKey, noteQuery, parseNoteRequest, type NoteRequest } from './notes.ts';
 import { setWorkspaceEnv } from './workspaces.ts';
 import { appChooser } from './open-with.ts';
+import { spawn } from 'node:child_process';
 import { pdfcraftAvailable, runPdfcraft } from './pdfcraft.ts';
 import { createTerminals, shellSpec } from './terminals.ts';
 import { memoryUsage, planUsage, type AppProcessKind, type WindowKind } from './usage.ts';
@@ -33,6 +35,7 @@ import { createArtifactViewer } from './artifact-viewer-host.ts';
 
 const DIST = dirname(fileURLToPath(import.meta.url)); // app/dist-electron
 const UI = join(DIST, '..', 'dist'); // app/dist, inside the app (not the framework folder)
+const voiceModels = () => join(app.getPath('userData'), 'voice-models'); // Whisper for the chat's microphone (desktop/voice-models.ts)
 const ICON = join(UI, 'icon-512.png'); // 512 is enough for a window icon; the 1254 px icon.png stays for the installers
 const CUP = join(UI, 'notify-cup.png');
 let quitting = false;
@@ -90,6 +93,7 @@ const service = createService(ROOT, {
   // QA_HOME (UI tests only, with QA_FAKE_TOOLS): a user folder with made-up Claude accounts instead of the real one.
   ...(fakeTools && process.env.QA_HOME ? { home: process.env.QA_HOME } : {}),
   chatChanged,
+  notice: (n) => win?.webContents.send('qa:notice', n),
   // Terminal tools open in a tab of the app; editors, or no node-pty, use the external launcher.
   launch: (tool, prompt, root, plugins = [], extra = []) => (fakeTools ? { opened: true, message: 'fake' }
     : terminals.available() && !TOOLS[tool].clipboard ? launchInTerminal(tool, prompt, root, terminals.prepare, plugins, extra) : launchTool(tool, prompt, root, plugins, extra)),
@@ -117,6 +121,14 @@ const service = createService(ROOT, {
   // A drawing ("Draw") is always written by Moki itself: its shapes are not PdfCraft steps.
   pdfcraft: { available: () => true, run: (steps, root) => (pdfcraftAvailable() && !steps.some((s) => s.tool === 'draw_add') ? runPdfcraft(steps, root) : import('./pdf-local.ts').then((m) => m.runPdfLocal(steps, root))) },
   trash: (path) => shell.trashItem(path),
+  // A verified Moki installer (desktop/app-update.ts), run silently into the same folder; it opens Moki again when done.
+  // Only the installed app updates itself: a checkout (npm run app) is updated with git.
+  ...(app.isPackaged && process.platform === 'win32' ? {
+    runInstaller: (file: string) => {
+      spawn(file, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      setTimeout(() => app.quit(), 300);
+    },
+  } : {}),
   pickFolder: async () => {
     if (!win) return null;
     const r = await dialog.showOpenDialog(win, { title: 'Choose a folder', properties: ['openDirectory', 'createDirectory'] });
@@ -158,6 +170,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   // moki-file://<token>/: a PDF or image of the open project, read by URL with Range (desktop/file-protocol.ts).
   { scheme: FILE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+  // moki-voice://: the speech recognition runtime and the checked Whisper files (desktop/voice-models.ts).
+  { scheme: VOICE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
 // The URLs a window may read are granted by qa:call (below) and die with the window or its project.
@@ -179,6 +193,19 @@ function withFileUrl(sender: WebContents, project: unknown, result: CallResult):
     sender.once('destroyed', () => { granting.delete(sender.id); files.revokeScope(sender.id); previews.revokeScope(sender.id); });
   }
   return { ok: true, value: { ...(result.value as object), url } };
+}
+
+// The pictures of a Markdown view (docImages): each ref the service resolved gets its URL, granted to the window that asked.
+function withImageUrls(sender: WebContents, project: unknown, result: CallResult): CallResult {
+  const found = result.ok ? servedImages(result.value) : undefined;
+  if (!result.ok || !found || typeof project !== 'string') return result;
+  const urls: Record<string, string> = {};
+  for (const [ref, file] of found) { const url = files.grant(sender.id, project, file); if (url) urls[ref] = url; }
+  if (!granting.has(sender.id)) {
+    granting.add(sender.id);
+    sender.once('destroyed', () => { granting.delete(sender.id); files.revokeScope(sender.id); previews.revokeScope(sender.id); });
+  }
+  return { ok: true, value: { urls } };
 }
 
 function isNoteWindow(contents: WebContents): boolean {
@@ -368,13 +395,32 @@ if (!app.requestSingleInstanceLock()) {
   Menu.setApplicationMenu(null);
 
   app.whenReady().then(() => {
-    // Nothing is granted, except full screen for the app's own page in the main window (a presentation's Present);
-    // HTML previews and served files are other frames and still get nothing.
-    session.defaultSession.setPermissionRequestHandler((wc, perm, done, details) => done(perm === 'fullscreen' && wc === win?.webContents && details.isMainFrame && String(details.requestingUrl ?? '').startsWith('file://')));
+    // Nothing is granted, except to the app's own page in the main window: full screen (a presentation's Present),
+    // notifications (desktop/notify.ts) and the microphone alone (the chat's voice); HTML previews and served files
+    // are other frames and still get nothing.
+    session.defaultSession.setPermissionRequestHandler((wc, perm, done, details) => {
+      const audioOnly = perm === 'media' && 'mediaTypes' in details && Array.isArray(details.mediaTypes) && details.mediaTypes.length > 0 && details.mediaTypes.every((t) => t === 'audio');
+      done((perm === 'fullscreen' || perm === 'notifications' || audioOnly) && wc === win?.webContents && details.isMainFrame && String(details.requestingUrl ?? '').startsWith('file://'));
+    });
     // No terminal runs yet: the workspace's scratch files left by an earlier session are no longer of use.
     try { service.cleanWorkspaceScratch(); } catch { /* next time */ }
 
     protocol.handle(PREVIEW_SCHEME, (request) => previews.serve(request.method, request.url));
+    protocol.handle(VOICE_SCHEME, (request) => {
+      const r = serveVoice(request.url, voiceModels(), join(UI, 'assets'));
+      return new Response(r.body, { status: r.status, headers: { 'content-type': r.type } });
+    });
+    // The chat's voice models: ready or not, and the download the person agreed to (progress on qa:voice-progress).
+    ipcMain.handle('qa:voice-model', async (event, action: unknown, model: unknown) => {
+      if (!trusted(event) || event.sender !== win?.webContents || !isVoiceModel(model)) return { ok: false, error: 'Untrusted caller.' };
+      if (action === 'status') return { ok: true, value: { ready: modelReady(voiceModels(), model), size: modelSize(model) } };
+      if (action !== 'download') return { ok: false, error: 'Unknown action.' };
+      const sender = event.sender;
+      try {
+        await downloadModel(voiceModels(), model, (p) => { if (!sender.isDestroyed()) sender.send('qa:voice-progress', p); });
+        return { ok: true, value: { ready: true, size: modelSize(model) } };
+      } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+    });
     protocol.handle(FILE_SCHEME, async (request) => {
       const r = await files.serve(request.method, request.url, request.headers.get('range'));
       return new Response(r.body instanceof Readable ? (Readable.toWeb(r.body) as ReadableStream) : r.body, { status: r.status, headers: r.headers });
@@ -383,7 +429,8 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('qa:call', async (event, method: unknown, args: unknown) => {
       if (!trusted(event) && !(fromSearch(event) && (method === 'searchExpanded' || method === 'tags' || method === 'projects'))) return { ok: false, error: 'Untrusted caller.' };
       const result = await callService(service, method, args);
-      return method === 'readFile' ? withFileUrl(event.sender, Array.isArray(args) ? args[0] : undefined, result) : result;
+      const project = Array.isArray(args) ? args[0] : undefined;
+      return method === 'readFile' ? withFileUrl(event.sender, project, result) : method === 'docImages' ? withImageUrls(event.sender, project, result) : result;
     });
 
     ipcMain.handle('qa:search-window', (event) => { if (trusted(event) && event.sender === win?.webContents) { openSearchWindow(); return true; } return false; });
@@ -614,6 +661,7 @@ if (!app.requestSingleInstanceLock()) {
         if (!term.project || seen.has(`${workspace}\n${term.project}`)) continue;
         seen.add(`${workspace}\n${term.project}`);
         try { service.driveOperations(term.project, undefined, workspace); } catch { /* a project that is gone */ }
+        try { for (const n of service.runNotices(term.project, workspace)) win?.webContents.send('qa:notice', n); } catch { /* a project that is gone */ }
       }
     }, 5000);
     const showMain = () => {
@@ -623,6 +671,7 @@ if (!app.requestSingleInstanceLock()) {
       win.show();
       win.focus();
     };
+    ipcMain.on('qa:show-main', (event) => { if (event.sender === win?.webContents) showMain(); }); // a notice was clicked
     const host = process.env.QA_UI_HEADLESS === '1' ? null : startRoutineHost({
       tick: () => service.tickRoutines(),
       notes: () => service.systemNotifications(),

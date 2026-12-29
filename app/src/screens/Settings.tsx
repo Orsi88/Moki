@@ -22,9 +22,10 @@ import { AiToolsPage } from '../components/AiToolsPage';
 import { RoutinesPage } from '../components/RoutinesPage';
 import { MarkersPage } from '../components/MarkersPage';
 import { ThemesPage } from '../components/ThemesPage';
-import { IconAgent, IconBell, IconFlag, IconLanes, IconMcp, IconMoon, IconPages, IconPlay, IconSkill, IconTerminal, IconX } from '../components/Icons';
+import { GeneralPage } from '../components/GeneralPage';
+import { IconAgent, IconBell, IconFlag, IconLanes, IconMcp, IconMoon, IconPages, IconPlay, IconSkill, IconSliders, IconTerminal, IconX } from '../components/Icons';
 
-export type SettingsTab = 'agents' | 'activities' | 'ai' | 'operations' | 'skills' | 'mcp' | 'documents' | 'themes' | 'routines' | 'markers';
+export type SettingsTab = 'general' | 'agents' | 'activities' | 'ai' | 'operations' | 'skills' | 'mcp' | 'documents' | 'themes' | 'routines' | 'markers';
 
 interface Props {
   tab: SettingsTab;
@@ -69,6 +70,7 @@ export function Settings({ tab, onTab, onClose, onBack, backLabel, project, proj
       { id: 'mcp', label: t('MCP servers'), icon: IconMcp },
     ] },
     { label: t('Preferences'), items: [
+      { id: 'general', label: t('General'), icon: IconSliders },
       { id: 'routines', label: t('Routines and notifications'), icon: IconBell },
       { id: 'markers', label: t('Markers'), icon: IconFlag },
       { id: 'documents', label: t('Templates'), icon: IconPages },
@@ -109,7 +111,8 @@ export function Settings({ tab, onTab, onClose, onBack, backLabel, project, proj
         {onBack && <button type="button" className="btn btn-ghost btn-sm settings-return" onClick={onBack}>{backLabel}</button>}
       </aside>
       <div className="settings-body" role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`}>
-        {tab === 'routines' ? <RoutinesPage projects={projects} tools={tools} registerLeave={registerLeave} onTerminal={onTerminal} />
+        {tab === 'general' ? <GeneralPage />
+          : tab === 'routines' ? <RoutinesPage projects={projects} tools={tools} registerLeave={registerLeave} onTerminal={onTerminal} />
           : tab === 'themes' ? <ThemesPage />
           : tab === 'markers' ? <MarkersPage />
           : tab === 'documents' ? <DocumentStyleForm />

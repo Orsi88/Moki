@@ -18,7 +18,7 @@
 // A running step whose terminal is gone (closed, or Moki restarted) can be reopened
 // in a new one, with the question it was waiting on and the user's answer.
 
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nowStamp } from './repo.mjs';
 import { nextLink, startOf, stepRole, type Operation, type OperationAgent, type OperationLane, type OperationLink } from './operations.ts';
@@ -39,6 +39,7 @@ export interface Visit {
   status: VisitStatus; outcome?: string; question?: string; terminal?: string; startedAt?: string; finishedAt?: string;
   error?: string; attempts?: number; // why it failed; how many times it was tried again
   notes?: string; // the user's reasons, when a rejection sent the work back to this step
+  waitingSince?: string; arrived?: string[]; // a files arrow: since when it waits, and the inbox files that arrived (project paths)
   resume?: { question: string; answer: string }; // reopened in a new terminal: what it was waiting on, and the user's answer
 }
 // What the run waits for the user to decide: which arrow to follow, or whether to go past the limit of rounds.
@@ -57,6 +58,7 @@ export interface RunRequest {
   tools: Record<string, string>;
   answers: { step: string; input: string; text: string; files: string[] }[];
   context: string;
+  background?: string; // what the agents should know to understand, never content of a deliverable
 }
 
 const now = () => new Date().toISOString();
@@ -72,7 +74,7 @@ const logEvent = (dir: string, text: string) => { try { appendFileSync(join(dir,
 // The operation's conversation (chat.jsonl): what happened, what the agent asked and what the user answered or decided,
 // one message per line, for the run screen to show in one place. The text is the agent's or the user's own words (or a
 // file, a result, an error); the screen words the rest from the kind, in the user's language.
-export type ChatKind = 'started' | 'question' | 'answer' | 'done' | 'waiting' | 'approved' | 'rejected' | 'decision' | 'decided'
+export type ChatKind = 'started' | 'question' | 'answer' | 'done' | 'waiting' | 'approved' | 'arrived' | 'rejected' | 'decision' | 'decided'
   | 'failed' | 'retried' | 'reopened' | 'accepted' | 'paused' | 'resumed' | 'ended' | 'cancelled' | 'log';
 export interface ChatMessage { at: string; kind: ChatKind; slot?: string; text?: string; files?: string[] }
 const say = (dir: string, m: Omit<ChatMessage, 'at'>) => { try { appendFileSync(join(dir, 'chat.jsonl'), `${JSON.stringify({ at: now(), ...m })}\n`, 'utf8'); } catch { /* the run goes on without it */ } };
@@ -110,13 +112,25 @@ function settle(run: OperationRun): void {
 }
 
 // A step waits for the user before it starts after an approval arrow, or when its agent executes through an MCP.
-const needsApproval = (step: RunStep, gate: string) => gate === 'approval' || step.executes.length > 0;
+const needsApproval = (step: RunStep, gate: string) => gate === 'approval' || gate === 'files' || step.executes.length > 0;
+// A files arrow goes on QUIET_MS after the last file arrived, so a batch (five scanned pages) starts the step once.
+export const QUIET_MS = 30_000;
+// The files of the project's inbox (the run folder is <project>/runs/<id>) changed after a moment, with when.
+function inboxSince(dir: string, since: string): { path: string; at: number }[] {
+  const inbox = join(dir, '..', '..', 'inbox');
+  const from = Date.parse(since);
+  if (!existsSync(inbox)) return [];
+  return readdirSync(inbox, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.'))
+    .map((e) => ({ path: `inbox/${e.name}`, at: statSync(join(inbox, e.name)).mtimeMs })).filter((f) => f.at > from)
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
 
 function visit(run: OperationRun, stepId: string, from: Visit | undefined, link?: OperationLink): Visit {
   const round = run.visits.filter((v) => v.step === stepId).length + 1;
   const step = stepOf(run, stepId);
   const v: Visit = { slot: round === 1 ? stepId : `${stepId}-${round}`, step: stepId, round, from: from?.slot ?? '', gate: link?.gate ?? '', map: link?.map ?? {}, status: 'ready' };
   if (needsApproval(step, v.gate)) v.status = 'awaiting-approval';
+  if (v.gate === 'files') v.waitingSince = now();
   run.visits.push(v);
   return v;
 }
@@ -147,7 +161,8 @@ export function createOperationRun(projectDir: string, project: string, op: Oper
   });
 
   // The request every step reads first.
-  const lines = [`# ${op.name}`, '', '## What the user wants', '', req.context.trim() || '(nothing added)', ''];
+  const lines = [`# ${op.name}`, '', '## What the user wants', '', req.context.trim() || '(nothing added)', '',
+    ...(req.background?.trim() ? ['## Background for the agents', '', 'To understand the request only: never put it in a deliverable.', '', req.background.trim(), ''] : [])];
   const files: string[] = [];
   for (const s of steps) {
     const answers = req.answers.filter((a) => a.step === s.id);
@@ -246,6 +261,16 @@ export function advance(dir: string, project: string): string | null {
       last.question = question;
     }
     else delete last.question;
+  }
+  // Waiting for files: they arrived, and none for a while; the step starts with them (the user's OK also goes on).
+  if (last?.status === 'awaiting-approval' && last.gate === 'files' && last.waitingSince && !run.paused) {
+    const fresh = inboxSince(dir, last.waitingSince);
+    if (fresh.length && Date.now() - Math.max(...fresh.map((f) => f.at)) > QUIET_MS) {
+      last.status = 'ready'; last.arrived = fresh.map((f) => f.path);
+      run.approvals.push({ step: last.slot, decision: 'approved', at: now(), by: 'files' });
+      logEvent(dir, `${last.slot}: ${fresh.length} file(s) arrived in the inbox`);
+      say(dir, { kind: 'arrived', slot: last.slot, files: last.arrived });
+    }
   }
   settle(run);
   if (JSON.stringify(run) !== before) writeRun(dir, run);
@@ -498,9 +523,11 @@ export function stepPrompt(run: OperationRun, slot: string, workspace: string, l
     ...(earlier.length ? [`Your earlier work in this run: ${earlier.map((x) => `${base}/outputs/${x.slot}/ (summary ${base}/handoff/${x.slot}.md)`).join('; ')}. Build on it.`] : []),
     ...(v.resume ? [`This step was interrupted (its terminal closed) and starts again here.${v.resume.question ? ` You were waiting for the user: ${v.resume.question}` : ''}${v.resume.answer ? ` The user's answer: ${v.resume.answer}` : ''} Continue from what you already delivered in ${base}/outputs/${v.slot}/ instead of starting over.`] : []),
     ...(v.notes ? [`The user rejected what came after your earlier work and asked: ${v.notes}`] : []),
+    ...(v.arrived?.length ? [`Files that arrived in the project inbox while the operation waited for them: ${v.arrived.map((f) => `${workspace}/projects/${run.project}/${f}`).join(', ')}. Read them.`] : []),
     ...(fromPrev.length ? [`Your inputs from it: ${fromPrev.map((x) => `"${x}" is ${v.map[x]}`).join('; ')}.`] : []),
     ...(asked.length ? [`Your inputs answered in the request: ${asked.map((x) => `"${x}"`).join(', ')}. If one is missing, ask the user here.`] : []),
     `Save everything you deliver in ${base}/outputs/${v.slot}/${step.outputs.length ? `, including: ${step.outputs.join(', ')}` : ''}.`,
+    `When a deliverable is generated (a PDF from Markdown, a Word or Excel file from JSON, a script you wrote), keep its source in ${base}/source/${v.slot}/ so it can be generated again; drafts go to ${base}/work/.`,
     `Before you stop to ask the user something here, write the question in ${base}/waiting/${v.slot}.md (Moki shows it in the operation's chat); delete that file when you have the answer.`,
     `The person reads that question in Moki, not the terminal, so write it in Markdown for them: name the other steps by their role (${run.steps.map((s) => `"${s.role || s.name}"`).join(', ')}), never by ids such as ${v.slot}; link every file you mention with a path relative to the waiting folder ([the request](../inputs/request.md), [what a step delivered](../outputs/<step>/<file>)); for closed questions use a \`\`\`choices block - {"question":"…","options":["…","…"]}, or for several at once {"title":"…","questions":[{"question":"…","options":["…"]}],"submit":"…"} - Moki shows clickable options and types the person's picks here as their answer.`,
     `Stop at your skills' approval points and ask the user here. Talk to the user in ${language}.`,

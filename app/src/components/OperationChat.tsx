@@ -4,13 +4,13 @@
 // buttons, and the chat's message box (attachments pasted, dropped, picked or dragged from the tree) when what you
 // write goes somewhere - an answer, a message to the running agent, the changes you ask for.
 import { useEffect, useRef, useState } from 'react';
-import type { OperationChatMessage, OperationRun } from '../api';
+import { api, type OperationChatMessage, type OperationRun } from '../api';
 import { t } from '../i18n';
 import { CATS } from '../icons/cats';
 import { avatarOf } from '../operation-medals';
 import { CatIcon } from './CatIcon';
 import { ChatFiles, ChatMarkdown } from './ChatView';
-import { IconArrowUp, IconPaperclip } from './Icons';
+import { IconArrowUp, IconCheck, IconMemory, IconPaperclip } from './Icons';
 import { AttachmentChips, useAttachments } from './useAttachments';
 import './chat.css';
 
@@ -114,7 +114,10 @@ export function OperationChat({ project, run, titleOf, onOpenFile, onLink, onRep
     switch (m.kind) {
       case 'started': return t('{step} started.', { step });
       case 'done': return m.text ? t('{step} delivered, with the result "{result}".', { step, result: m.text }) : t('{step} delivered.', { step });
-      case 'waiting': return t('{step} is waiting for your approval to start. Check what the step before delivered.', { step });
+      case 'waiting': return run.visits.find((v) => v.slot === m.slot)?.gate === 'files'
+        ? t('{step} is waiting for files in the project inbox.', { step })
+        : t('{step} is waiting for your approval to start. Check what the step before delivered.', { step });
+      case 'arrived': return t('{n} file(s) arrived in the inbox: {step} starts with them.', { n: String(m.files?.length ?? 0), step });
       case 'approved': return t('Approved: {step} can start.', { step });
       case 'rejected': return t('Asked for changes: {step} runs again.', { step });
       case 'decision': return t('Choose how the operation goes on after {step}.', { step });
@@ -188,6 +191,9 @@ export function OperationChat({ project, run, titleOf, onOpenFile, onLink, onRep
                 <p>{m.kind === 'answer' ? m.text : words(m)}</p>
                 {m.kind === 'rejected' && m.text && <p className="ops-chat-quote">{m.text}</p>}
                 {fileCards(m)}
+                {(m.kind === 'answer' || m.kind === 'rejected') && m.text && (
+                  <Teach project={project} agent={run.steps.find((s) => s.id === stepOf(m.slot))?.agent ?? ''} text={m.text} source={`${run.operation.name} · ${name(m.slot)}`} />
+                )}
               </div>
             </div>
           );
@@ -201,6 +207,27 @@ export function OperationChat({ project, run, titleOf, onOpenFile, onLink, onRep
           {now.compose && <MiniCompose project={project} {...now.compose} />}
         </div>
       )}
+    </div>
+  );
+}
+
+// What you said to a step, kept as a learning of its agent in this project: Mycroft turns it into a new version later.
+function Teach({ project, agent, text, source }: { project: string; agent: string; text: string; source: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | string>('idle');
+  if (!agent) return null;
+  const done = state === 'done';
+  const teach = () => {
+    setState('busy');
+    api.teach('agent', agent, text, project, source).then(() => setState('done'), (e: Error) => setState(e.message));
+  };
+  return (
+    <div className="ops-chat-teach">
+      <button type="button" className="icon-btn small" disabled={done || state === 'busy'} onClick={teach}
+        title={done ? t('Taught to {agent}', { agent }) : t('Teach this to {agent} for next time', { agent })}
+        aria-label={done ? t('Taught to {agent}', { agent }) : t('Teach this to {agent} for next time', { agent })}>
+        {done ? <IconCheck size={14} /> : <IconMemory size={14} />}
+      </button>
+      {state !== 'idle' && state !== 'busy' && !done && <span className="error small" role="alert">{t(state)}</span>}
     </div>
   );
 }

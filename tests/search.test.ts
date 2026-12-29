@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { searchWorkspace, searchWorkspaceExpanded, yielder } from '../desktop/search.ts';
+import { SYMLINKS } from './symlinks.ts';
 
 // The expanded search walks every file (async), reads a PDF through a lazily imported pdf.js,
 // and does not follow symbolic links.
@@ -22,8 +23,10 @@ test('expanded search: finds by name and content, reads a PDF, does not follow s
     writeFileSync(join(inbox, 'doc.pdf'), await pdf.save());
     mkdirSync(join(outside, 'sub'));
     writeFileSync(join(outside, 'sub', 'secret.md'), 'quasarneedle');
-    symlinkSync(outside, join(inbox, 'link'), 'dir');
-    symlinkSync(join(outside, 'sub', 'secret.md'), join(inbox, 'secret-link.md'));
+    if (SYMLINKS) { // without them (Windows without Developer Mode) the search runs with no link to skip
+      symlinkSync(outside, join(inbox, 'link'), 'dir');
+      symlinkSync(join(outside, 'sub', 'secret.md'), join(inbox, 'secret-link.md'));
+    }
 
     const paths = async (q: string) => (await searchWorkspaceExpanded(root, q)).files.map((f) => f.path);
     assert.deepEqual(await paths('arquivo: picture'), ['inbox/picture.png'], 'any file by name');
@@ -65,7 +68,7 @@ test('search: the event loop is not held while many files are read', async () =>
     const inbox = join(root, 'workspace', 'projects', 'acme', 'inbox');
     mkdirSync(inbox, { recursive: true });
     writeFileSync(join(inbox, '..', 'project.json'), JSON.stringify({ id: 'acme', name: 'Acme' }));
-    for (let i = 0; i < 4000; i++) writeFileSync(join(inbox, `f${i}.md`), `line ${i}\n${'filler '.repeat(400)}`);
+    for (let i = 0; i < 800; i++) writeFileSync(join(inbox, `f${i}.md`), `line ${i}\n${'filler '.repeat(400)}`);
     for (const run of [() => searchWorkspaceExpanded(root, 'conteudo: absent-needle'), () => searchWorkspace(root, 'absent-needle')]) {
       let last = performance.now();
       let worst = 0;

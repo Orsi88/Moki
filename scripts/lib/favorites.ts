@@ -6,6 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, workspaceDir } from './repo.mjs';
+import { currentAgentName } from './agents.ts';
 
 export const FAVORITE_KINDS = ['activities', 'agents', 'operations', 'templates', 'skills'] as const;
 export type FavoriteKind = typeof FAVORITE_KINDS[number];
@@ -20,7 +21,7 @@ function read(root: string): Record<string, unknown> {
 
 export function favoritesOf(kind: FavoriteKind, root = ROOT): string[] {
   const list = read(root)[kind];
-  return Array.isArray(list) ? [...new Set(list.map(String).filter((id) => ITEM.test(id)))].slice(0, MAX) : [];
+  return Array.isArray(list) ? [...new Set(list.map((id) => (kind === 'agents' ? currentAgentName(String(id)) : String(id))).filter((id) => ITEM.test(id)))].slice(0, MAX) : [];
 }
 
 // Every kind at once, for the app.

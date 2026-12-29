@@ -33,7 +33,7 @@ Run them from a terminal **without** `QA_ROOT`, `QA_MCP_SERVER` or `QA_RUN_TOOL`
 | File | Kind | What it covers |
 |---|---|---|
 | `framework.test.mjs` | Unit + integration | The validator on the real repository and on a fixture (structure, workflows, mirrors and drift), frontmatter, subagent generation, artifact and secret checks, the run-state schema, xlsx and docx generation and filling, output checks, the `qa` assistant (activities, prompts, inbox copies), Markdown rendering |
-| `desktop.test.ts` | Integration (+ some unit) | Projects (create, delete, tree, read and edit files, inbox drops, notes), file confinement (`fs-guard`), "open with" and PdfCraft, launching AI tools (choices checked against fixed lists, request building, Word extraction, UTF-8 on Windows, no shell), tags, agents and the agent library, multi-agent operations (definitions, runs, branching and loops, failures and retries, rejection, answers, cancelling), skills (registry, creation, set up, global), linked folders and repository writes, Markdown/docx/spreadsheet rendering, installer sync, the UI request bridge, note windows, workspaces, search |
+| `desktop-*.test.ts` | Integration (+ some unit) | The desktop service, one file per area, all sharing `desktop-fixture.ts`: `desktop-projects` (create, delete, settings, linked folders and repository writes, tags, workspaces, search, suspending), `desktop-files` (tree, read and edit, confinement with `fs-guard`, inbox drops, notes, "open with", PdfCraft, Markdown/docx/spreadsheet rendering), `desktop-launch` (launching AI tools: fixed lists, request building, UTF-8 on Windows, no shell, plugins, terminal tabs, my AIs, the UI request bridge), `desktop-operations` (definitions, runs, branching and loops, failures and retries, rejection, answers, cancelling), `desktop-skills` (agents and the agent library, skills, set up, uploads, runs and their cleanup), `desktop-install` (installer sync, installed copies, Craft apps download) |
 | `companion.test.ts` | Integration | How a folder finds its project, which resources the AI may read (shared context waits, secrets never), isolation between projects, context modes and the context pack, the MCP protocol (initialize, tools, logging), a session bound to one project, the server over stdio |
 | `companion-api.test.ts` | Integration | Only the panel's calls exist, state, agents, context switches, launching Claude Code with `--mcp-config`, copying for the chat, *Connect Claude Code*, no project, operations from the panel |
 | `mcp.test.ts` | Unit + integration | The catalog (ids, credentials as `${VARIABLE}` only, where a server applies), what an agent gets, importing configurations, Claude Code and Cursor configurations and merging, variables at start, launches with `--mcp-config`, Cursor sync, the service and its test results, a run keeping its servers, what the IDE lists, probing a real stdio server |
@@ -51,11 +51,11 @@ Run them from a terminal **without** `QA_ROOT`, `QA_MCP_SERVER` or `QA_RUN_TOOL`
 | `icon-font.test.mjs` | Unit | The status bar cat glyph and the SVG path flattening |
 | `wiki.test.mjs` | Unit | The wiki built from `docs/`: every page, links rewritten, the in-development note, broken links stop it |
 
-Two tests in `desktop.test.ts` are skipped on Windows (*app plugins load only in app sessions* and *terminal tabs start only the chosen tool…*): they check POSIX command lines and run in CI on Linux.
+Three tests in `desktop-launch.test.ts` are skipped on Windows (*a missing installable tool…* and the two *run-tool:* tests): they fake a missing AI with an empty PATH, and on Windows the lookup also finds it in the fixed install folders. They run in CI on Linux; the Windows install plans and the run-tool request of a terminal tab are tested on every system.
 
 ### How they are written
 
-- **One temporary workspace per file.** `desktop.test.ts` creates one folder (`mkdtemp`) with the framework copied in, one service for the file, and removes it at the end; tests add what they need and clean it up. Operations tests create their own service with fake dependencies.
+- **One temporary workspace per file.** Each `desktop-*.test.ts` calls `desktopFixture()` (in `desktop-fixture.ts`), which creates one folder (`mkdtemp`) with the framework copied in, one service for the file, and removes it at the end; tests add what they need and clean it up. Operations tests create their own service with fake dependencies.
 - **Fakes, not mocks of modules.** The service takes its effects as dependencies (`launch`, `openFolder`, `detectTools`, `killTerminal`, `terminalAlive`, `writeTerminal`, `fetch`, `pickFolder`…); tests pass functions that record what was asked.
 - **Titles say the behaviour**, as a sentence a reader can check: *"operations: a step whose AI tool cannot open fails once (no retry loop) and is tried again with another AI"*.
 - **Real processes where it matters:** Moki's MCP server over stdio, a real stdio MCP server for the probe.
@@ -124,7 +124,7 @@ npm run measure:memory -- --label floor --only S-floor --reps 5           # the 
 | You changed | Add |
 |---|---|
 | A function with no effects (parser, format, rule) | A unit test in the file of its area |
-| Something the desktop service does | An integration test in `desktop.test.ts` (or `mcp.test.ts`, `companion*.test.ts` for those areas) with a fake for each effect |
+| Something the desktop service does | An integration test in the `desktop-*.test.ts` file of that area (or `mcp.test.ts`, `companion*.test.ts` for those areas) with a fake for each effect |
 | What the person sees or clicks | An interface test in `tests/ui/app.spec.ts`, in the block of its screen |
 | A text of the app | A pt-BR translation (`i18n.test.ts` fails without it) |
 

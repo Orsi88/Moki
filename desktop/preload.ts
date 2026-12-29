@@ -16,6 +16,20 @@ contextBridge.exposeInMainWorld('qa', {
     ipcRenderer.on('qa:chat-changed', listener);
     return () => ipcRenderer.removeListener('qa:chat-changed', listener);
   },
+  // Work that ended in a chat, an activity or an operation step, with the person's notices on (desktop/notify.ts).
+  onNotice: (callback: (notice: unknown) => void) => {
+    const listener = (_e: IpcRendererEvent, notice: unknown) => callback(notice);
+    ipcRenderer.on('qa:notice', listener);
+    return () => ipcRenderer.removeListener('qa:notice', listener);
+  },
+  showMain: () => ipcRenderer.send('qa:show-main'),
+  // The chat's voice (app/src/voice.ts): a Whisper model ready, or downloaded once the person agreed.
+  voiceModel: (action: 'status' | 'download', model: string) => ipcRenderer.invoke('qa:voice-model', action, model),
+  onVoiceProgress: (callback: (p: { model: string; done: number; total: number }) => void) => {
+    const listener = (_e: IpcRendererEvent, p: { model: string; done: number; total: number }) => callback(p);
+    ipcRenderer.on('qa:voice-progress', listener);
+    return () => ipcRenderer.removeListener('qa:voice-progress', listener);
+  },
   // The renderer cannot read a dropped file's path. This returns it, and the service copies the file in.
   filePath: (file: Parameters<typeof webUtils.getPathForFile>[0]) => webUtils.getPathForFile(file),
   watch: (project: string) => ipcRenderer.invoke('qa:watch', project),

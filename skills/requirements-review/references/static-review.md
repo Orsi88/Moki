@@ -13,6 +13,25 @@
 
 Analyze:
 
+### The rules section first
+
+The business rules section (RN, "Regras de Produto" or the project's name for it) holds **only business rules**: a condition or decision the system must respect. Go through it item by item before anything else. These are not rules and must be pointed out:
+
+| Kind | Example | Where it belongs |
+|---|---|---|
+| Description of the feature | "Make the new option X available in the list" | Proposed solution, future flow, interfaces |
+| Screen behavior | "Show the value in the query and edit screens" | Acceptance criteria |
+| Layout and UX | position in the list, dropdown, search, visual pattern | Interfaces |
+| Presentation and language | names in PT, EN and ES | Multi-language, acceptance criteria |
+| Non-regression | "keep the current validations", "preserve the behavior" | Acceptance criteria (preservation), scope and impacts |
+| Technical guidance | "if the list is centralized, make sure…" | A technical note outside the rules, or a development task |
+
+For each item say: **a rule? (yes, no, partly)**, **why**, and **where it belongs**, always naming a section the story already has. When a "partly" item hides a real rule ("preserve the records" → "existing records are not reclassified"), write the real rule. End with the rule that is missing, if any, and how the section would read.
+
+### Scope
+
+Review what the story creates or changes. Behavior the system already has and the story does not touch stays out: no improvements outside its scope. The test environment, the client and the commercial scope are not review questions.
+
 ### Clarity and completeness
 
 Is it clear **who, when, where, under which conditions, with which data, does what, and what result occurs**?

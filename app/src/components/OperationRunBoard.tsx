@@ -11,7 +11,7 @@ import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointer
 import type { OperationRun, OperationRunStep, OperationVisit, ToolInfo } from '../api';
 import { t } from '../i18n';
 import { IconTerminal } from './Icons';
-import { arrowPath, CARD_W, cardHeight, LANE_HEAD } from './opsBoard';
+import { arrowPath, CARD_W, cardHeight, gateLabel, LANE_HEAD, waits } from './opsBoard';
 import { BoardZoomControls, useBoardZoom } from './boardZoom';
 import { recall, remember } from '../prefs';
 
@@ -102,17 +102,17 @@ export function OperationRunBoard({ run, tools, selected, onSelect, onTerminal }
             const b = card(l.to);
             if (!a || !b) return null;
             const c = arrowPath(a, l.when ?? '', b);
-            return <path key={i} className={`ops-arrow${l.gate === 'approval' ? ' gated' : ''}${taken.has(`${l.from}>${l.to}`) ? ' taken' : ''}`} d={c.d} markerEnd="url(#ops-run-head)" />;
+            return <path key={i} className={`ops-arrow${waits(l.gate) ? ' gated' : ''}${taken.has(`${l.from}>${l.to}`) ? ' taken' : ''}`} d={c.d} markerEnd="url(#ops-run-head)" />;
           })}
         </svg>
         {run.links.map((l, i) => {
           const a = card(l.from);
           const b = card(l.to);
-          if (!a || !b || !(l.when || l.gate === 'approval')) return null;
+          if (!a || !b || !(l.when || waits(l.gate))) return null;
           const c = arrowPath(a, l.when ?? '', b);
           return (
-            <span key={i} className={`ops-gate static${l.gate === 'approval' ? ' gated' : ''}`} style={{ left: c.mid.x, top: c.mid.y - 14 }}>
-              {l.when && <span className="ops-gate-when">{l.when}</span>}{l.gate === 'approval' ? t('Approval') : ''}
+            <span key={i} className={`ops-gate static${waits(l.gate) ? ' gated' : ''}`} style={{ left: c.mid.x, top: c.mid.y - 14 }}>
+              {l.when && <span className="ops-gate-when">{l.when}</span>}{waits(l.gate) ? gateLabel(l.gate, t) : ''}
             </span>
           );
         })}

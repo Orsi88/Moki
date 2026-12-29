@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, mock, test } from 'node:test';
 import { watchProject } from '../desktop/project-watch.ts';
+import { NO_SYMLINKS } from './symlinks.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'qa-watch-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -127,7 +128,7 @@ test('continuous changes are reported within maxWaitMs instead of being postpone
   }
 });
 
-test('a symlinked folder is not followed', async () => {
+test('a symlinked folder is not followed', { skip: NO_SYMLINKS }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'qa-watch-link-'));
   const outside = mkdtempSync(join(tmpdir(), 'qa-watch-out-'));
   symlinkSync(outside, join(dir, 'link'), 'dir');

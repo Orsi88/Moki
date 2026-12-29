@@ -7,7 +7,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api, type TerminalRef, type Usage } from '../api';
 import { t } from '../i18n';
 import { IconChevron, IconMemory, IconRefresh, IconTerminal } from './Icons';
-import { AiAccounts } from './AiAccounts';
+import { AccountAuth, AiAccounts } from './AiAccounts';
 
 const size = (bytes: number): string => (bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`);
 
@@ -73,7 +73,8 @@ export function UsageStatus({ names, terminals = [], onTerminal }: { names: Reco
           {plans.map((p) => (
             <span key={p.tool} className="usage-plan">
               <strong>{p.label}</strong>
-              {p.error ? <span className="warn-text">{t('unavailable')}</span> : p.windows.map((w, i) => (
+              {p.state === 'signed-out' || p.state === 'expired' ? <span className="error">{p.state === 'expired' ? t('session expired') : t('signed out')}</span>
+                : p.error ? <span className="warn-text">{t('unavailable')}</span> : p.windows.map((w, i) => (
                 <span key={w.label}>
                   {i > 0 && <span className="usage-sep">·</span>}
                   {i === 0 && <Bar percent={w.percent} />}
@@ -99,7 +100,10 @@ export function UsageStatus({ names, terminals = [], onTerminal }: { names: Reco
                 return (
                   <section key={p.tool} className="usage-card" title={p.windows.map((w) => w.resetsAt ? `${w.label}: ${t('resets {when}', { when: new Date(w.resetsAt).toLocaleString() })}` : '').filter(Boolean).join('\n')}>
                     <div className="usage-card-title"><strong>{p.label}</strong>{reset && <span className="muted">{t('Resets in {when}', { when: reset })}</span>}</div>
-                    {p.error ? <p className="warn-text small">{t(p.error)}</p> : (
+                    {p.state === 'signed-out' || p.state === 'expired' ? <>
+                      <p className="small">{p.state === 'expired' ? t('The session of this account expired. Sign in again to see the usage and use this account.') : t('This account is signed out. Sign in to see the usage and use this account.')}</p>
+                      <AccountAuth tool={p.tool} onSignedIn={() => load(true)} />
+                    </> : p.error ? <p className="warn-text small">{t(p.error)}</p> : (
                       <div className="usage-card-windows">
                         {p.windows.map((w) => (
                           <span key={w.label}><span className="muted">{w.label}</span> <Bar percent={w.percent} /> <strong>{Math.round(w.percent)}%</strong></span>

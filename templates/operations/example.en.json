@@ -11,7 +11,7 @@
     { "id": "l3", "name": "Evidence", "color": "#c79be0", "width": 320 }
   ],
   "steps": [
-    { "id": "s1", "agent": "library:requirements-analyst", "x": 45, "y": 80 },
+    { "id": "s1", "agent": "library:irene", "x": 45, "y": 80 },
     { "id": "s2", "agent": "library:test-designer", "x": 345, "y": 80 },
     { "id": "s3", "agent": "library:evidence-builder", "x": 645, "y": 80 }
   ],

@@ -43,7 +43,7 @@ Uma **operação** sempre abre o próprio formulário de início, porque cada et
 | **Revisar e depois desenhar testes** | As duas coisas, com a sua aprovação no meio. |
 | **Pré-análise de falha** | A partir da sua descrição e do log: onde provavelmente falha, e um caminho para os desenvolvedores. |
 | **Montar evidências de teste** | A partir do item e das gravações, uma planilha e um documento Word de evidências. |
-| **Registrar itens com o Lestrade** | Bugs, tarefas, impedimentos ou qualquer tipo de item do Azure DevOps ou do Jira, a partir do seu material, depois de você aprovar a prévia. |
+| **Registrar itens com o Lestrade** | Bugs, tarefas, impedimentos ou qualquer tipo de item do Azure DevOps ou do Jira, a partir do seu material: o texto pronto para colar, ou criado depois de você aprovar a prévia. |
 | **Investigar com o Sherlock** | Pesquisa a fundo com referências que você pode conferir, entregue como dossiê. |
 | **Contestar com o Moriarty** | Uma revisão crítica de uma entrega, com os achados em ordem de gravidade e um veredito. |
 | **Escrever um documento com o Watson** | Qualquer documento, organizado, diagramado e conferido, com diagramas. |

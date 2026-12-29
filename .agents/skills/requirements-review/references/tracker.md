@@ -22,18 +22,19 @@ Comment text (deliverable language; pt-BR shown):
 Revisão QA — rodada <n> da <MF/US> <id> (run <run-id>)
 Responda citando o id de cada ponto (ex.: "REV-003: ...").
 
-REV-001 — <título curto>
-Pergunta: <a pergunta, objetiva>
-Contexto: <uma ou duas linhas: o que está na história e por que isso importa>
+REV-001 — <tema curto, neutro>
+<os fatos: o que a MF diz e o que as fontes dizem, citando a seção>
+<a pergunta concreta, construída a partir desses fatos>
 
-REV-004 — <título curto>
-Pergunta: ...
-Contexto: ...
+REV-004 — <tema curto, neutro>
+...
 
-Matriz anexada: Matriz de Revisão QA.xlsx
+Matriz anexada: Matriz de Revisão QA.xlsx   (só no fechamento com matriz)
 —
 Registrado via Moki · run <run-id> · ação A1
 ```
+
+Write it as the skill's "Writing the return" says. In the return on the item (the default closing) this comment is the deliverable and has no matrix attached; with the matrix closing, the matrix goes with it.
 
 The `dispatch` preview shows the exact comment, the file and the target; publish only after the user's approval (gate P1). A later round (new questions after stage 6) is a new comment with the next round number.
 
@@ -48,7 +49,7 @@ The `dispatch` preview shows the exact comment, the file and the target; publish
 
 ## In an operation
 
-When the review runs as a step of a Moki operation with a publishing step after it (the `round-reviewer` agent, with `wiggins` publishing), do not publish: prepare the publication file in the step's outputs folder (the "Prepared publication" format of the `dispatch` skill's publication protocol) and end with the outcome.
+When the review runs as a step of a Moki operation with a publishing step after it (the `irene` agent, with `wiggins` publishing), do not publish: prepare the publication file in the step's outputs folder (the "Prepared publication" format of the `dispatch` skill's publication protocol) and end with the outcome.
 
 | Visit | What you do | Prepared file | Outcome |
 |---|---|---|---|

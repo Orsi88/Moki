@@ -14,6 +14,7 @@ import { chatTabPrefix } from '../chat-tabs';
 import { copyText } from '../clipboard';
 import { dressCharts } from '../chat-charts';
 import { dressActions } from '../chat-actions';
+import { MicButton, SpeakButton, useDictation } from './ChatVoice';
 import { IconArrowDown, IconArrowLeft, IconArrowUp, IconChat, IconCheck, IconCopy, IconEdit, IconExternal, IconFile, IconHistory, IconPaperclip, IconRefresh, IconStop, IconX } from './Icons';
 import { Modal } from './Modal';
 import { MarkdownBody } from './MarkdownBody';
@@ -77,6 +78,7 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
   const [draft, setDraft] = useState(() => recall(`${prefix}:draft`) || '');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null); // a queued message being edited
   const [artifact, setArtifact] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
@@ -84,6 +86,18 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
   const historyTitle = useId();
   const [copied, setCopied] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  // What was said goes where the cursor is, with a space between it and the text around; nothing is sent.
+  const insertSpoken = useCallback((spoken: string) => {
+    const el = box.current;
+    setDraft((old) => {
+      const from = el && document.activeElement === el ? el.selectionStart : old.length;
+      const to = el && document.activeElement === el ? el.selectionEnd : old.length;
+      const before = old.slice(0, from), after = old.slice(to);
+      return `${before}${before && !/\s$/.test(before) ? ' ' : ''}${spoken}${after && !/^\s/.test(after) ? ' ' : ''}${after}`;
+    });
+    el?.focus();
+  }, []);
+  const dictation = useDictation(insertSpoken, setError);
   const { attachments, addFiles, addFromTree, remove, sent: dropSent, dropping, dropProps, onPaste, ready, waiting } = useAttachments(project, box);
   const picker = useRef<HTMLInputElement>(null);
   const lastPending = useRef<number | null>(null);
@@ -217,7 +231,15 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
     addFromTree([file]);
     box.current?.focus();
   });
-  const canSend = Boolean(tool) && (draft.trim() !== '' || ready.length > 0) && !waiting && !sending && !busy && !changingModel && !restoring && !customModel;
+  // While an answer is coming, sending puts the message in the conversation's queue (desktop/chat-conversations.ts).
+  const canSend = Boolean(tool) && (draft.trim() !== '' || ready.length > 0) && !waiting && !sending && !changingModel && !restoring && !customModel;
+  const queue = state?.record.queue ?? [];
+  const onQueue = (call: Promise<ChatState>) => { setError(''); call.then(setState, (e: Error) => setError(e.message)); };
+  const saveEdit = () => {
+    if (!state || !editing) return;
+    if (editing.text.trim()) onQueue(api.chatQueueEdit(project, state.record.id, editing.id, editing.text));
+    setEditing(null);
+  };
   const send = async () => {
     if (!tool || !canSend) return;
     const text = draft;
@@ -329,6 +351,7 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
                 <div className="chat-actions">
                   {message.role === 'assistant' && message.text.trim() && <button type="button" className="icon-btn" title={copied === i ? t('Copied') : t('Copy')} aria-label={t('Copy the answer')}
                     onClick={() => { void copyText(message.text).then(() => { setCopied(i); window.setTimeout(() => setCopied((c) => (c === i ? null : c)), 1500); }); }}>{copied === i ? <IconCheck size={14} /> : <IconCopy size={14} />}</button>}
+                  {message.role === 'assistant' && message.text.trim() && <SpeakButton id={`${state.record.id}:${i}`} text={message.text} />}
                   {message.role === 'assistant' && i === state.record.messages.length - 1 && <button type="button" className="icon-btn" title={t('Ask again')} aria-label={t('Ask again')} onClick={retry}><IconRefresh size={14} /></button>}
                   {message.role === 'user' && <button type="button" className="icon-btn" title={t('Edit and send again')} aria-label={t('Edit and send again')} onClick={() => { setDraft(message.text); box.current?.focus(); }}><IconEdit size={14} /></button>}
                 </div>
@@ -342,19 +365,38 @@ export function ChatView({ project, workspace, tab, tools, active, pending, onPe
       <form className={`chat-compose${dropping ? ' dropping' : ''}`} onSubmit={(e) => { e.preventDefault(); void send(); }} {...dropProps}>
         {away && <button type="button" className="icon-btn chat-to-end" title={t('Go to the latest')} aria-label={t('Go to the latest')}
           onClick={() => { stick.current = true; setAway(false); toEnd(true); }}><IconArrowDown size={16} /></button>}
+        {state && queue.length > 0 && <div className="chat-queue" aria-label={t('Queue')}>
+          <div className="chat-queue-head">
+            <span>{state.record.queuePaused ? t('Queue paused ({n})', { n: queue.length }) : t('In the queue ({n})', { n: queue.length })}</span>
+            {state.record.queuePaused && !busy && <button type="button" className="link small" onClick={() => onQueue(api.chatQueueResume(project, state.record.id, conversationLanguage()))}>{t('Continue')}</button>}
+          </div>
+          {queue.map((q) => <div key={q.id} className="chat-queue-item">
+            {editing?.id === q.id ? <>
+              <textarea autoFocus rows={2} aria-label={t('Edit the queued message')} value={editing.text} onChange={(e) => setEditing({ id: q.id, text: e.target.value })}
+                onKeyDown={(e) => { if (e.key === 'Escape') setEditing(null); if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); saveEdit(); } }} />
+              <button type="button" className="icon-btn" onClick={saveEdit} title={t('Save')} aria-label={t('Save')}><IconCheck size={14} /></button>
+              <button type="button" className="icon-btn" onClick={() => setEditing(null)} title={t('Cancel')} aria-label={t('Cancel')}><IconX size={14} /></button>
+            </> : <>
+              <span className="chat-queue-text" title={q.text}>{q.label || q.text || q.attachments?.map((a) => a.split('/').pop()).join(', ')}</span>
+              {Boolean(q.attachments?.length) && <span className="chat-queue-files" title={q.attachments!.join('\n')}><IconPaperclip size={12} />{q.attachments!.length}</span>}
+              {!q.label && <button type="button" className="icon-btn" onClick={() => setEditing({ id: q.id, text: q.text })} title={t('Edit')} aria-label={t('Edit')}><IconEdit size={14} /></button>}
+              <button type="button" className="icon-btn" onClick={() => onQueue(api.chatQueueRemove(project, state.record.id, q.id))} title={t('Remove from the queue')} aria-label={t('Remove from the queue')}><IconX size={14} /></button>
+            </>}
+          </div>)}
+        </div>}
         <div className="chat-compose-box">
           <AttachmentChips list={attachments} onRemove={remove} />
           {mention.list()}
           <div className="chat-compose-row">
             <button type="button" className="icon-btn" title={t('Attach files')} aria-label={t('Attach files')} disabled={!tool} onClick={() => picker.current?.click()}><IconPaperclip size={17} /></button>
             <input ref={picker} type="file" multiple hidden onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ''; box.current?.focus(); }} />
-            <textarea ref={box} aria-label={t('Message')} placeholder={t('Ask about the project…')} value={draft} rows={1} maxLength={1_000_000} disabled={!tool}
+            <textarea ref={box} aria-label={t('Message')} placeholder={busy ? t('Write the next message: it waits in the queue') : t('Ask about the project…')} value={draft} rows={1} maxLength={1_000_000} disabled={!tool}
               title={t('Enter sends, Shift+Enter starts a new line. Paste or drop files to attach them.')} onPaste={onPaste}
               onChange={(e) => { setDraft(e.target.value); mention.find(e.target.value, e.target.selectionStart); if (e.target.value[e.target.selectionStart - 1] === '@') readFiles(); /* files made since */ }} onBlur={() => window.setTimeout(mention.close, 150)}
-              onKeyDown={(e) => { if (mention.key(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
-            {busy && state
-              ? <button type="button" className="chat-send stop" onClick={stop} title={t('Stop the answer')} aria-label={t('Stop the answer')}><IconStop size={15} /></button>
-              : <button type="submit" className="chat-send" disabled={!canSend} title={t('Send')} aria-label={t('Send')}><IconArrowUp size={17} /></button>}
+              onKeyDown={(e) => { if (mention.key(e)) return; if (e.ctrlKey && e.code === 'Space') { e.preventDefault(); dictation.toggle(); return; } if (e.key === 'Escape' && dictation.phase === 'recording') { e.preventDefault(); dictation.cancel(); return; } if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+            <MicButton dictation={dictation} disabled={!tool} />
+            {busy && state && <button type="button" className="chat-send stop" onClick={stop} title={t('Stop the answer')} aria-label={t('Stop the answer')}><IconStop size={15} /></button>}
+            {(!busy || canSend) && <button type="submit" className="chat-send" disabled={!canSend} title={busy ? t('Add to the queue') : t('Send')} aria-label={busy ? t('Add to the queue') : t('Send')}><IconArrowUp size={17} /></button>}
           </div>
         </div>
       </form>

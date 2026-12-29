@@ -1,6 +1,6 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT } from '../scripts/lib/repo.mjs';
@@ -46,19 +46,19 @@ test('one rule: no tag = every project; the project\'s own tag; a shared tag', (
 test('agents: the old per-project lists become tags, each project keeps exactly what it had', () => {
   const before = { acme: ['failure-analyst', 'test-designer'], beta: agentsOfProject('beta', root) };
   assert.deepEqual(agentsOfProject('acme', root).sort(), before.acme);
-  assert.ok(before.beta.includes('requirements-analyst'), 'a project without a list keeps every usable agent');
+  assert.ok(before.beta.includes('irene'), 'a project without a list keeps every usable agent');
   const tags = agentTags(root);
   assert.equal(tags['test-designer'], undefined, 'in every project: no tag');
-  assert.deepEqual(tags['requirements-analyst'], ['project:beta', 'project:gamma']);
+  assert.deepEqual(tags['irene'], ['project:beta', 'project:gamma']);
 
   // A shared tag reaches every project that carries it.
-  setAgentTags('requirements-analyst', ['cliente-x'], root);
-  assert.ok(agentsOfProject('gamma', root).includes('requirements-analyst') && !agentsOfProject('acme', root).includes('requirements-analyst'));
+  setAgentTags('irene', ['cliente-x'], root);
+  assert.ok(agentsOfProject('gamma', root).includes('irene') && !agentsOfProject('acme', root).includes('irene'));
   // Turning it off where a shared tag brings it is refused, with the tag named.
-  assert.throws(() => setAgentsOfProject('beta', agentsOfProject('beta', root).filter((n) => n !== 'requirements-analyst'), root), /through the tag "cliente-x"/);
+  assert.throws(() => setAgentsOfProject('beta', agentsOfProject('beta', root).filter((n) => n !== 'irene'), root), /through the tag "cliente-x"/);
   // On in acme through its own tag; every project's own tag is the same as no tag.
-  setAgentsOfProject('acme', [...agentsOfProject('acme', root), 'requirements-analyst'], root);
-  assert.deepEqual(agentTags(root)['requirements-analyst'], ['cliente-x', 'project:acme']);
+  setAgentsOfProject('acme', [...agentsOfProject('acme', root), 'irene'], root);
+  assert.deepEqual(agentTags(root)['irene'], ['cliente-x', 'project:acme']);
   setAgentTags('failure-analyst', ['project:acme', 'project:beta', 'project:gamma'], root);
   assert.deepEqual(agentTags(root)['failure-analyst'], ['project:acme', 'project:beta', 'project:gamma']); // kept as chosen: a new project will not get it
   assert.throws(() => setAgentTags('nobody', [], root), /Unknown agent/);
@@ -139,4 +139,28 @@ test('seen from one project: how an item reaches it, and turning it on or off th
   assert.throws(() => withProject(['cliente-x'], 'beta', false, all, root), /through the tag "cliente-x"/);
   assert.deepEqual(withProject(['cliente-x'], 'beta', true, all, root), ['cliente-x']);
   assert.deepEqual(withProject(['cliente-x'], 'acme', false, all, root), ['cliente-x']);
+});
+
+test('merged agents: what was saved as requirements-analyst or round-reviewer follows irene', async () => {
+  const { cleanOperation } = await import('../scripts/lib/operations.ts');
+  const { favoritesOf } = await import('../scripts/lib/favorites.ts');
+  const { listLearnings } = await import('../scripts/lib/evolution.ts');
+  const { listAgents } = await import('../scripts/lib/agents.ts');
+  const old = mkdtempSync(join(tmpdir(), 'qa-merged-'));
+  try {
+    cpSync(join(ROOT, 'agents'), join(old, 'agents'), { recursive: true });
+    const library = join(old, 'workspace', 'library');
+    mkdirSync(join(library, 'evolution'), { recursive: true });
+    writeFileSync(join(library, 'agent-tags.json'), JSON.stringify({ agents: { 'requirements-analyst': ['project:acme'], 'round-reviewer': ['project:beta'] } }));
+    writeFileSync(join(library, 'favorites.json'), JSON.stringify({ agents: ['requirements-analyst', 'watson'], skills: ['requirements-analyst'] }));
+    writeFileSync(join(library, 'evolution', 'learnings.jsonl'), `${JSON.stringify({ id: 'a', at: 'x', kind: 'agent', name: 'requirements-analyst', text: 't', scope: 'workspace', status: 'open' })}\n`);
+    const names = listAgents(old).map((a) => a.name);
+    assert.ok(names.includes('irene') && !names.includes('requirements-analyst') && !names.includes('round-reviewer'));
+    const op = cleanOperation({ steps: [{ id: 's1', agent: 'library:round-reviewer' }, { id: 's2', agent: 'library:requirements-analyst' }, { id: 's3', agent: 'global:round-reviewer' }] });
+    assert.deepEqual(op.steps.map((s) => s.agent), ['library:irene', 'library:irene', 'global:round-reviewer'], 'only Moki\'s own agents are renamed');
+    assert.deepEqual(agentTags(old).irene, ['project:acme'], 'the analyst\'s projects, not the round reviewer\'s');
+    assert.deepEqual(favoritesOf('agents', old), ['irene', 'watson']);
+    assert.deepEqual(favoritesOf('skills', old), ['requirements-analyst'], 'a skill keeps its name');
+    assert.equal(listLearnings(old)[0].name, 'irene');
+  } finally { rmSync(old, { recursive: true, force: true }); }
 });

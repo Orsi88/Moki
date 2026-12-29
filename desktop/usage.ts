@@ -9,12 +9,15 @@ import { freemem, homedir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { memoryKbByPid, type ReadSmaps } from './proc-memory.ts';
+import { which } from '../scripts/lib/core.ts';
 
 const run = promisify(execFile);
 const C_LOCALE = { ...process.env, LC_ALL: 'C', LANG: 'C' };
 
 export interface PlanWindow { label: string; percent: number; resetsAt: number | null }
-export interface PlanUsage { tool: 'claude' | 'codex'; label: string; windows: PlanWindow[]; error?: string }
+// state: ok, signed-out (the active account has no login), expired (the provider refused it) or unavailable (error says why).
+export type PlanState = 'ok' | 'signed-out' | 'expired' | 'unavailable';
+export interface PlanUsage { tool: 'claude' | 'codex'; label: string; windows: PlanWindow[]; state: PlanState; error?: string }
 // bytes is the figure of the status bar (kind): PSS on Linux, private bytes on Windows, RSS elsewhere; rssBytes is always the RSS.
 export type MemoryKind = 'pss' | 'private' | 'rss';
 export interface ProjectMemory { project: string; bytes: number; rssBytes: number; sessions: { id: string; bytes: number; rssBytes: number }[] } // a session is one terminal tab
@@ -60,7 +63,9 @@ export function codexWindows(data: Json): PlanWindow[] {
   });
 }
 
-async function claudeToken(): Promise<string | null> {
+// stale: the access token's time passed and a refresh token is there - Claude renews it the next time it runs, so a
+// refusal then is not an expired login. 'unknown': macOS, another account (its login is in the keychain).
+async function claudeToken(): Promise<{ token: string; stale: boolean } | 'unknown' | null> {
   const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
   let raw = await readFile(join(dir, '.credentials.json'), 'utf8').catch(() => '');
   // The keychain item below is the default profile's: for another account (desktop/ai-accounts.ts) it would show
@@ -68,36 +73,47 @@ async function claudeToken(): Promise<string | null> {
   if (!raw && process.platform === 'darwin' && !process.env.CLAUDE_CONFIG_DIR) {
     raw = await run('security', ['find-generic-password', '-s', 'Claude Code-credentials', '-w'], { timeout: 5000 }).then((r) => r.stdout, () => '');
   }
-  try { return (JSON.parse(raw) as Json).claudeAiOauth?.accessToken || null; } catch { return null; }
-}
-
-async function codexAuth(): Promise<{ token: string; account?: string } | null> {
+  if (!raw && process.platform === 'darwin' && process.env.CLAUDE_CONFIG_DIR) return 'unknown';
   try {
-    const tokens = (JSON.parse(await readFile(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json'), 'utf8')) as Json).tokens;
-    return tokens?.access_token ? { token: tokens.access_token, account: tokens.account_id } : null;
+    const oauth = (JSON.parse(raw) as Json).claudeAiOauth;
+    return oauth?.accessToken ? { token: oauth.accessToken, stale: Boolean(oauth.refreshToken) && typeof oauth.expiresAt === 'number' && oauth.expiresAt < Date.now() } : null;
   } catch { return null; }
 }
 
+// null: no login file (signed out); 'key': logged in with an API key, which has no plan to show.
+async function codexAuth(): Promise<{ token: string; account?: string } | 'key' | null> {
+  let data: Json;
+  try { data = JSON.parse(await readFile(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json'), 'utf8')) as Json; } catch { return null; }
+  return data.tokens?.access_token ? { token: data.tokens.access_token, account: data.tokens.account_id } : 'key';
+}
+
+class Expired extends Error {}
+
 async function getJson(url: string, headers: Record<string, string>): Promise<Json> {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
-  if (res.status === 401 || res.status === 403) throw new Error('The login of this tool expired. Open it once to sign in again.');
+  if (res.status === 401 || res.status === 403) throw new Expired('The login of this tool expired. Open it once to sign in again.');
   if (!res.ok) throw new Error(`The provider answered ${res.status}.`);
   return res.json() as Promise<Json>;
 }
 
-// Only the tools logged in with a subscription (not an API key) appear.
+// The tools logged in with a subscription show their plan. The active account of an installed tool without a login
+// shows as signed out (it used to disappear); an API key (no plan) and a tool not installed show nothing.
 async function fetchPlans(): Promise<PlanUsage[]> {
   const [claude, codex] = await Promise.all([claudeToken(), codexAuth()]);
-  const ask = async (tool: PlanUsage['tool'], label: string, load: () => Promise<PlanWindow[]>): Promise<PlanUsage> => {
-    try { return { tool, label, windows: await load() }; } catch (e) { return { tool, label, windows: [], error: e instanceof Error ? e.message : String(e) }; }
+  const ask = async (tool: PlanUsage['tool'], label: string, load: () => Promise<PlanWindow[]>, stale = false): Promise<PlanUsage> => {
+    try { return { tool, label, windows: await load(), state: 'ok' }; } catch (e) {
+      if (e instanceof Expired && stale) return { tool, label, windows: [], state: 'unavailable', error: 'The usage shows again after the AI renews its login, the next time it opens.' };
+      return { tool, label, windows: [], state: e instanceof Expired ? 'expired' : 'unavailable', error: e instanceof Error ? e.message : String(e) };
+    }
   };
+  const signedOut = (tool: PlanUsage['tool'], label: string): PlanUsage[] => (which(tool) ? [{ tool, label, windows: [], state: 'signed-out' }] : []);
   return Promise.all([
-    ...(claude ? [ask('claude', 'Claude', async () => claudeWindows(await getJson('https://api.anthropic.com/api/oauth/usage', {
-      Authorization: `Bearer ${claude}`, 'anthropic-beta': 'oauth-2025-04-20',
-    })))] : []),
-    ...(codex ? [ask('codex', 'Codex', async () => codexWindows(await getJson('https://chatgpt.com/backend-api/wham/usage', {
+    ...(claude && claude !== 'unknown' ? [ask('claude', 'Claude', async () => claudeWindows(await getJson('https://api.anthropic.com/api/oauth/usage', {
+      Authorization: `Bearer ${claude.token}`, 'anthropic-beta': 'oauth-2025-04-20',
+    })), claude.stale)] : claude === 'unknown' || process.env.ANTHROPIC_API_KEY ? [] : signedOut('claude', 'Claude')),
+    ...(codex && codex !== 'key' ? [ask('codex', 'Codex', async () => codexWindows(await getJson('https://chatgpt.com/backend-api/wham/usage', {
       Authorization: `Bearer ${codex.token}`, 'User-Agent': 'codex-cli', ...(codex.account ? { 'ChatGPT-Account-Id': codex.account } : {}),
-    })))] : []),
+    })))] : codex === 'key' ? [] : signedOut('codex', 'Codex')),
   ]);
 }
 

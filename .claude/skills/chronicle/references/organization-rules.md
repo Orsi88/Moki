@@ -16,6 +16,7 @@ How to organize information so the reader finds it, understands it and trusts it
 - **Conditions next to claims**: an exception, limit or caveat sits in the same paragraph or table row as the statement it qualifies, never in a distant section only.
 - **Overview before depth**: a section opens with its point; details, data and long evidence go below or to an appendix that the text refers to by number.
 - **Continuous reading**: connect paragraphs with the reasoning that links them; lists for parallel items only. A document made only of bullets loses the why.
+- **Sections connect**: each section opens with how it follows from the one before (one sentence is enough), so the document reads as one line of reasoning and not as separate notes; the last section answers what the first one asked.
 
 ## Form for each kind of information
 
@@ -33,7 +34,8 @@ How to organize information so the reader finds it, understands it and trusts it
 
 ## Headings
 
-- Headings carry the message when possible: "Assertion replay is the main risk" rather than "Risks".
+- Short and plain, in the reader's words, saying what the section holds ("Why the login fails", "Assertion replay"); no wordplay, no slogans, no clever titles. A finding may be the heading when it is short and plain.
+- The project's existing documents set the style of headings when there are some: follow it.
 - No skipped levels (H2 → H4); no heading with a single subsection; at most three levels in most documents.
 - Section numbers (1, 1.1) only in long documents that will be referenced.
 
@@ -49,7 +51,13 @@ How to organize information so the reader finds it, understands it and trusts it
 - Confidence next to the finding it qualifies, not in a separate list.
 - Refer to sections and appendices by their number ("see 4.2", "Appendix B"); Moki's viewer has no heading anchors, so links to headings do not work.
 
-## Plain language
+## Write like a person
 
-- Short sentences, active voice, concrete words; the reader's vocabulary, with technical terms defined.
-- No filler ("it is important to note that"), no repetition of the request, no conclusions that the evidence does not carry.
+Readers notice text written by formula and stop trusting it. Write as a careful colleague explains to someone they respect.
+
+- **Every paragraph gives something new.** A paragraph that restates the previous one, the heading or the request is cut; so is a closing paragraph that only repeats the document. Shorter and complete beats longer and padded.
+- **No formulas**: no ready-made metaphor or analogy for every point ("it is like…"), no punchline or moral closing each paragraph, no "it is not X, it is Y", no lists of three by habit, no chains of rhetorical questions, no "it is important to note", "in summary", "it is worth highlighting". Irony or emphasis, when wanted, comes from the facts themselves, short and dry.
+- **The reader's words.** Terms from the method, the request, the prompt or the working notes ("declared purpose by the owner", "finding F3 of the source") never reach the text as they are: say it as the reader would say it. Technical terms the reader may not know are explained the first time.
+- **Explain, not only state.** A rule, number or concept comes with what it means for the reader; an abstract idea comes with an example with real values or a real case from the content. A conclusion comes with the reason.
+- **Concrete and direct**: short sentences, active voice, the subject who does the action, numbers instead of "many", names instead of "the stakeholders". No conclusion the evidence does not carry.
+- **Depth over coverage.** When the content is thin for the purpose (a market section that says nothing, a concept without its why), say what is missing and ask, or point it to the author; never fill the space with generic text.

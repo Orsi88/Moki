@@ -8,8 +8,7 @@ interface Copy { label: string; hint: string }
 
 const AGENTS: Record<string, Copy> = {
   'qa-lead': { label: 'QA Lead', hint: 'Leads a quality request. Picks the skill or the workflow and stops at every approval.' },
-  'requirements-analyst': { label: 'Story reviewer', hint: 'Reviews the story with the person writing or checking it, in product or in QA, until the reading is the same.' },
-  'round-reviewer': { label: 'Round reviewer', hint: 'Takes the review one round further and prepares what the team needs to see. Does not publish.' },
+  irene: { label: 'Irene', hint: 'Reviews the MF or story before development and returns to the team the points that need them.' },
   'test-designer': { label: 'Test designer', hint: 'Maps the scenarios and, after your OK, writes the test cases.' },
   'failure-analyst': { label: 'Failure analyst', hint: 'Points to the likely cause of an error from the report and the log.' },
   'evidence-builder': { label: 'Evidence builder', hint: 'Builds the evidence of an executed test, from the spreadsheet to the document.' },

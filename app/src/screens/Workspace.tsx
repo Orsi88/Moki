@@ -28,10 +28,11 @@ import { ChatView } from '../components/ChatView';
 import { FolderView } from '../components/FolderView';
 import { Lightbox, isMedia, type MediaItem } from '../components/Lightbox';
 import { chatTabPrefix, isChatTab } from '../chat-tabs';
+import { setViewing, type Notice } from '../notices';
 import { UsageStatus } from '../components/UsageStatus';
 import { TagPicker } from '../components/TagPicker';
 import { SearchPanel } from '../components/SearchPanel';
-import { IconBroom, IconChat, IconLink, IconChevron, IconCode, IconCopy, IconDownload, IconEdit, IconExternal, IconEyeOff, IconFile, IconFolder, IconGraph, IconMore, IconMoveTo, IconPlay, IconPlus, IconSliders, IconStar, IconTerminal, IconTrash, IconX } from '../components/Icons';
+import { IconBroom, IconChat, IconLink, IconChevron, IconCode, IconCopy, IconDownload, IconEdit, IconExternal, IconEyeOff, IconFile, IconFolder, IconGraph, IconMore, IconMoveTo, IconPlay, IconPlus, IconRefresh, IconSliders, IconStar, IconTerminal, IconTrash, IconX } from '../components/Icons';
 import { MoveNoteDialog } from '../components/MoveNoteDialog';
 import { NewEntryDialog } from '../components/NewEntryDialog';
 import { favoriteNotes, hideProject, isFavorite, renameRecentFile, retitleNote, setFavorite, touchRecentFile, touchRecentProject } from '../side-menu';
@@ -54,7 +55,7 @@ import { readWorkspaceView, writeWorkspaceView } from '../workspace-view-state';
 import { confirmDialog } from '../dialogs';
 import { projectLink, resolveInternal, type Anchor, type LinkJump } from '../internal-links';
 
-interface Props { workspaceId: string; project: ProjectSummary; tools: ToolInfo[]; onHome: () => void; onNewLooseNote: () => void; noteProjects?: { id: string; name: string }[]; settings: SettingsTab | null; onSettings: (tab: SettingsTab | null) => void; onProjectChanged: () => void; launchOnOpen?: boolean; startSetup?: boolean; startNotice?: string; pendingTerminal?: TerminalRef | null; onPendingTerminal?: () => void; pendingPath?: string | null; onPendingPath?: () => void; search?: boolean; onSearch?: () => void; onFound?: (project: string, path?: string) => void; onToolsChanged: (fresh?: boolean) => void; onOtherProjectTerminal?: (terminal: TerminalRef, projectId: string) => void }
+interface Props { workspaceId: string; project: ProjectSummary; tools: ToolInfo[]; onHome: () => void; onNewLooseNote: () => void; noteProjects?: { id: string; name: string }[]; settings: SettingsTab | null; onSettings: (tab: SettingsTab | null) => void; onProjectChanged: () => void; launchOnOpen?: boolean; startSetup?: boolean; startNotice?: string; pendingTerminal?: TerminalRef | null; onPendingTerminal?: () => void; pendingPath?: string | null; onPendingPath?: () => void; pendingNotice?: Notice | null; onPendingNotice?: () => void; search?: boolean; onSearch?: () => void; onFound?: (project: string, path?: string) => void; onToolsChanged: (fresh?: boolean) => void; onOtherProjectTerminal?: (terminal: TerminalRef, projectId: string) => void }
 
 // seen: the tree's size/mtime of the file before the tab read it (see tab-refresh.ts).
 // A .md file is edited and commented in the formatted editor ('edit'); its Markdown source ('source') is edited as text;
@@ -93,7 +94,7 @@ export const linkedNotice = (r: ProjectSummary & { backup?: string }): string =>
   ? t('Linked {folder}. Its AI settings were backed up to {backup}', { folder: r.repository, backup: r.backup })
   : t('Linked {folder}. It has no AI settings (.claude, AGENTS.md…) to back up.', { folder: r.repository }));
 
-export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote, noteProjects = [], settings, onSettings, onProjectChanged, launchOnOpen = false, startSetup = false, startNotice = '', pendingTerminal = null, onPendingTerminal, pendingPath = null, onPendingPath, search = false, onSearch, onFound, onToolsChanged, onOtherProjectTerminal }: Props) {
+export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote, noteProjects = [], settings, onSettings, onProjectChanged, launchOnOpen = false, startSetup = false, startNotice = '', pendingTerminal = null, onPendingTerminal, pendingPath = null, onPendingPath, pendingNotice = null, onPendingNotice, search = false, onSearch, onFound, onToolsChanged, onOtherProjectTerminal }: Props) {
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -411,10 +412,11 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
     }
     const node = findFile(treeRef.current, path); // taken before the read: it can only be older than the content
     const treeStamp = node ? { size: node.size, mtime: node.mtime } : undefined;
-    api.readFile(project.id, path).then((content) => {
+    // Settings › General says whether a Markdown file opens in the editor or for reading (read with the file: changed there, it holds on the next open).
+    Promise.all([api.readFile(project.id, path), api.preferences().catch(() => null)]).then(([content, prefs]) => {
       touchRecentFile(project.id, path);
       const large = content.kind === 'markdown' && content.editable && content.text.length > LARGE_MD;
-      const view: DocMode = content.kind !== 'markdown' || jump || !content.editable ? 'preview' : large || mode === 'source' ? 'source' : 'edit';
+      const view: DocMode = content.kind !== 'markdown' || jump || !content.editable ? 'preview' : large || mode === 'source' ? 'source' : prefs?.markdownOpens ?? 'edit';
       setTabs((all) => (all.some((x) => x.path === path) ? all.map((tab) => tab.path === path && jump ? { ...tab, mode: 'preview', jump } : tab) : [...all, { path, content, draft: textOf(content), mode: view, saving: false, scrollTop: 0, seen: stampOf(content, treeStamp), ...(large ? { large } : {}), ...(jump && { jump }) }]));
       apply((b) => boardOpen(b, fileKey(path)));
       // Reveal the file in the tree.
@@ -427,9 +429,9 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
     if (tabsRef.current.some((t) => t.path === path)) return;
     const node = findFile(treeRef.current, path);
     const treeStamp = node ? { size: node.size, mtime: node.mtime } : undefined;
-    api.readFile(project.id, path).then((content) => {
+    Promise.all([api.readFile(project.id, path), api.preferences().catch(() => null)]).then(([content, prefs]) => {
       const large = content.kind === 'markdown' && content.editable && content.text.length > LARGE_MD;
-      const view: DocMode = content.kind !== 'markdown' || !content.editable ? 'preview' : large ? 'source' : 'edit';
+      const view: DocMode = content.kind !== 'markdown' || !content.editable ? 'preview' : large ? 'source' : prefs?.markdownOpens ?? 'edit';
       setTabs((all) => (all.some((x) => x.path === path) ? all : [...all, { path, content, draft: textOf(content), mode: view, saving: false, scrollTop: 0, seen: stampOf(content, treeStamp), ...(large ? { large } : {}) }]));
       apply((b) => boardOpen(b, fileKey(path), { group, background: true }));
     }).catch(() => { /* not readable yet: the next change tries again */ });
@@ -600,6 +602,9 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
   }, [project.id]);
   advanceRef.current = advanceOps;
   useEffect(() => { advanceOps(); }, [advanceOps]);
+  // An arrow waiting for files goes on 30 s after the last one arrives, when nothing else changes: look again now and then.
+  // ponytail: a fixed 15 s poll of the open project; a timer per waiting run if more projects need it.
+  useEffect(() => { const timer = window.setInterval(advanceOps, 15_000); return () => window.clearInterval(timer); }, [advanceOps]);
 
   // A skill draft started in Settings opens here, once, when this project comes back.
   useEffect(() => {
@@ -616,6 +621,22 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
     if (target) openPath(target.path, 'preview', target.anchor);
     onPendingPath?.();
   }, [pendingPath, openPath, onPendingPath, project.id]);
+
+  // A clicked notice opens its chat, run or operation here.
+  useEffect(() => {
+    if (!pendingNotice || pendingNotice.project !== project.id) return;
+    if (pendingNotice.chat) newChat(pendingNotice.chat.tool, pendingNotice.chat.id);
+    else if (pendingNotice.run && pendingNotice.kind === 'operation') showOperationRun(pendingNotice.run);
+    else if (pendingNotice.run) showActivity(pendingNotice.run);
+    onPendingNotice?.();
+  }, [pendingNotice]); // eslint-disable-line react-hooks/exhaustive-deps -- opened once per notice
+
+  // What is in front, so a notice about it is not shown (app/src/notices.ts).
+  useEffect(() => {
+    const chat = !note && !activityView && !opView && !settings && isChatTab(focusKey) ? recall(`${chatTabPrefix(workspaceId, project.id, focusKey)}:id`) ?? '' : '';
+    setViewing({ project: project.id, chat, run: activityView ?? (opView?.kind === 'run' ? opView.id : '') });
+  }, [project.id, workspaceId, focusKey, note, activityView, opView, settings]);
+  useEffect(() => () => setViewing(null), []);
 
   // tool '' opens the user's shell; otherwise the AI tool starts right away in the tab.
   // An AI opened here starts with the project's defaults unless plain; its tab says which ("Claude Code · failure-analyst").
@@ -672,10 +693,12 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
   };
 
   // Where a tree item is on this computer: shown selected in the file manager, or its full path copied.
+  // The file list watches the folder; this reads it again by hand (the project's ⋯ menu; the ribbon's button is Moki's update).
+  const refreshFiles = () => { loadTree(); setRefreshKey((k) => k + 1); };
   const openItemMenu = (node: TreeNode | null, at: { left: number; top: number }) => {
     const path = node?.path ?? '';
     const canCreate = (!node || node.type === 'dir') && path !== 'runs' && !path.startsWith('runs/');
-    const rename = canRename(path) ? 36 : renameBlock(path) ? 64 : 0; // a disabled Rename has its reason under it
+    const rename = (canRename(path) ? 36 : renameBlock(path) ? 64 : 0) + (node ? 0 : 36); // a disabled Rename has its reason under it; the root has Refresh
     setItemMenu({ path, canCreate, left: Math.min(at.left, window.innerWidth - 220), top: Math.min(at.top, window.innerHeight - (canCreate ? 160 : 90) - rename) });
   };
   // Favorite notes of this project (the star in a note, or the note's menu here). Note windows tell when it changes.
@@ -1095,7 +1118,6 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
         onTerminal={openTermMenu}
         onFolder={() => { void api.openFolder(project.id); }}
         onLink={() => linkFolder()}
-        onRefresh={() => { loadTree(); setRefreshKey((k) => k + 1); }}
         onPanel={() => setSidebarOpen(sidebarCollapsed)}
         sidebarCollapsed={sidebarCollapsed}
         searchOn={search}
@@ -1344,6 +1366,7 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
             {itemMenu.path === '' && <>
               <li><button type="button" role="menuitem" onClick={() => { setItemMenu(null); setShowSetup(true); }}><IconSliders size={15} /> {t('Project settings')}</button></li>
               <li><button type="button" role="menuitem" onClick={() => { setItemMenu(null); linkFolder(); }}><IconLink size={15} /> {t('Link a folder…')}</button></li>
+              <li><button type="button" role="menuitem" onClick={() => { setItemMenu(null); refreshFiles(); }}><IconRefresh size={15} /> {t('Refresh the file list')}</button></li>
               <li className="ws-menu-sep" />
             </>}
             {(() => {

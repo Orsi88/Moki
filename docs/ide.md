@@ -123,6 +123,7 @@ While you code or write tests, ask in plain language: *"which business rules app
 | `moki_get_agent` | An agent's instructions (reading them does not run the agent) |
 | `moki_record_learning`, `moki_list_learnings`, `moki_get_evolution`, `moki_propose_version` | What you taught an agent, skill or activity, and Mycroft's proposals ([Mycroft](mycroft.md)). They write only to Moki's evolution registry: a proposal waits for your approval in the app |
 | `moki_lab_create`, `moki_lab_get`, `moki_lab_patch` | Interactive Labs: a declarative model (entities, relations, rules, views) that Moki validates and evaluates, shown in the chat as a graph and a matrix you explore and edit. They write only to the project's `.labs/` folder; every change is a new version, and a change from an older version is refused as a conflict |
+| `moki_word_open`, `moki_word_read`, `moki_word_edit` | A Word document of the project that you have open in Microsoft Word (Windows): the AI lists it, reads its paragraphs and changes it while you watch — text, styles, pictures of the project and tables. Only documents inside the project's folders; a paragraph you changed meanwhile refuses the change; each request is one step you undo with **Ctrl+Z** in Word |
 
 ### Start an activity in a separate chat
 

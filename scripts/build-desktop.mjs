@@ -7,6 +7,7 @@ import { build as esbuild } from 'esbuild';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './lib/repo.mjs';
+import { buildConfigure, noCanvas } from './lib/configure-bundle.mjs';
 
 const out = join(ROOT, 'app', 'dist-electron');
 rmSync(out, { recursive: true, force: true });
@@ -16,7 +17,6 @@ await viteBuild({ configFile: join(ROOT, 'app', 'vite.config.ts'), logLevel: 'wa
 // node-pty is native: it is not bundled but shipped as a module next to the app.
 // pdf.js tries to load the native @napi-rs/canvas at import; inside Electron 43 it crashes the
 // process (SIGTRAP). Moki only reads annotations and text, so pdf.js runs without it.
-const noCanvas = { name: 'no-napi-canvas', setup: (b) => b.onLoad({ filter: /pdfjs-dist[\\/].*pdf\.mjs$/ }, (a) => ({ contents: readFileSync(a.path, 'utf8').replaceAll('require("@napi-rs/canvas")', 'require("moki-no-canvas")'), loader: 'js' })) };
 // Targets follow the Electron version (43: Node 24, Chromium 150), so nothing is rewritten for older engines.
 const common = { plugins: [noCanvas], bundle: true, platform: 'node', target: 'node24', sourcemap: false, logLevel: 'warning', external: ['electron', 'node-pty'] };
 await esbuild({ ...common, entryPoints: [join(ROOT, 'desktop', 'boot.ts')], outfile: join(out, 'boot.mjs'), format: 'esm', external: ['electron', './main.mjs'] });
@@ -71,6 +71,11 @@ if (hasPty) {
 
 // The framework copy shipped with the installer gets the full package.json (npm scripts
 // used by the skills). A different file name avoids clashing with the app's own one.
-cpSync(join(ROOT, 'package.json'), join(ROOT, 'build', 'framework-package.json'));
+// It has no desktop/, so `npm run configure` (scripts/configure.ts, over the desktop service) runs a bundle of it,
+// shipped in scripts/lib/ so the framework root is found two levels up as from any script there (scripts/lib/repo.mjs).
+await buildConfigure(join(ROOT, 'build', 'framework-configure.mjs'));
+const framework = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+framework.scripts.configure = 'node scripts/lib/configure.bundle.mjs';
+writeFileSync(join(ROOT, 'build', 'framework-package.json'), `${JSON.stringify(framework, null, 2)}\n`);
 
 console.log('Desktop app built: app/dist (UI), app/dist-electron (main process) and build/app (installer staging).');

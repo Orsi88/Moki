@@ -1,6 +1,6 @@
 {
   "name": "quality-agents",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "Portable, vendor-neutral Agent Skills for software quality engineering.",
   "license": "MIT",
@@ -46,6 +46,7 @@
   },
   "devDependencies": {
     "@excalidraw/excalidraw": "^0.18.1",
+    "@huggingface/transformers": "4.4.0",
     "@playwright/test": "1.64.1",
     "@tanstack/react-table": "^9.3.1",
     "@tanstack/react-virtual": "^3.14.34",
@@ -201,6 +202,10 @@
       {
         "from": "build/framework-package.json",
         "to": "framework/package.json"
+      },
+      {
+        "from": "build/framework-configure.mjs",
+        "to": "framework/scripts/lib/configure.bundle.mjs"
       }
     ],
     "win": {

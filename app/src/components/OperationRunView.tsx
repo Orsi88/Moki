@@ -49,6 +49,18 @@ export function OperationRunView({ project, run, tick, tools, onTerminal, onOpen
   const [tab, setTab] = useState<'chat' | 'step'>('chat');
 
   useEffect(() => { api.operationRun(project, run).then(setState).catch((e: Error) => setError(e.message)); }, [project, run, tick, clock]);
+  // Your comments on what the step under review delivered: read again when a file changes (tick).
+  const [comments, setComments] = useState(0);
+  const reviewing = state?.visits.at(-1)?.status === 'awaiting-approval' ? state.visits.at(-1)?.slot ?? '' : '';
+  useEffect(() => {
+    if (!reviewing) { setComments(0); return; }
+    api.operationReviewComments(project, run).then((c) => setComments(c.length), () => setComments(0));
+  }, [project, run, tick, reviewing]);
+  const askWithComments = async (text: string, files: string[] = []) => {
+    let ok = false;
+    await act(async () => { await api.rejectWithComments(project, run, text, files); ok = true; await api.driveOperations(project, conversationLanguage()); });
+    return ok;
+  };
   // While a step runs, its time and last activity move on (and a step that ended elsewhere shows up).
   const running = state?.visits.at(-1)?.status === 'running';
   useEffect(() => {
@@ -161,18 +173,28 @@ export function OperationRunView({ project, run, tick, tools, onTerminal, onOpen
       const told = (state.chat ?? []).some((m) => m.kind === 'done' && m.slot === prev?.slot);
       return {
         hint: <>
-          <strong>{prev ? t('{done} finished. Check what it delivered and approve to start {next}.', { done: titleOf(prev.step), next: title }) : t('Approve to start {next}.', { next: title })}</strong>
+          <strong>{last.gate === 'files'
+            ? t('Waiting for files in the project inbox for {next}. It starts by itself 30 s after the last one arrives; approve to go on without them.', { next: title })
+            : prev ? t('{done} finished. Check what it delivered and approve to start {next}.', { done: titleOf(prev.step), next: title }) : t('Approve to start {next}.', { next: title })}</strong>
           {(step?.executes.length ?? 0) > 0 && <p className="warn-text small">{t('It executes through {mcps}.', { mcps: step?.executes.join(', ') ?? '' })}</p>}
           {prev && (told
             ? <ChatFiles project={project} refs={(state.chat ?? []).filter((m) => m.kind === 'done' && m.slot === prev.slot).flatMap((m) => m.files ?? [])} onOpen={onOpenFile} compact />
             : <RunVisitFiles project={project} folder={folder} slot={prev.slot} handoff={Boolean(prev.handoff)} tick={tick} open onOpenFile={onOpenFile} />)}
+          {prev && comments > 0 && <p className="small">{t('You left {n} comment(s) in what {agent} delivered.', { n: String(comments), agent: titleOf(prev.step) })}</p>}
         </>,
-        actions: <button type="button" className="btn btn-sm" disabled={busy || state.paused} title={state.paused ? t('Resume the operation first.') : ''}
-          onClick={() => { void act(async () => { await api.approveOperationStep(project, run); await api.driveOperations(project, conversationLanguage()); }); }}>{t('Approve and start {agent}', { agent: title })}</button>,
+        actions: <>
+          <button type="button" className="btn btn-sm" disabled={busy || state.paused} title={state.paused ? t('Resume the operation first.') : ''}
+            onClick={() => { void act(async () => { await api.approveOperationStep(project, run); await api.driveOperations(project, conversationLanguage()); }); }}>{t('Approve and start {agent}', { agent: title })}</button>
+          {prev && comments > 0 && (
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy || !state.canRedo} title={t('{agent} runs again and fixes each comment where you left it.', { agent: titleOf(prev.step) })}
+              onClick={() => { void askWithComments(''); }}>{t('Ask for changes with my comments')}</button>
+          )}
+        </>,
         compose: prev ? {
           placeholder: state.canRedo ? t('Or ask {agent} for changes…', { agent: titleOf(prev.step) }) : t('{agent} already ran as many times as this operation allows.', { agent: titleOf(prev.step) }),
           disabled: busy || !state.canRedo,
           send: async (text, files) => {
+            if (comments > 0) return askWithComments(text, files); // what you wrote goes with your comments
             if (!text.trim()) { setError(t('What is wrong, or what should change?')); return false; }
             let ok = false;
             await act(async () => { await api.rejectOperationStep(project, run, text, true, files); ok = true; await api.driveOperations(project, conversationLanguage()); });
@@ -280,7 +302,7 @@ export function OperationRunView({ project, run, tick, tools, onTerminal, onOpen
               </div>
               <dl className="ops-run-facts small">
                 <dt>{t('Came from')}</dt>
-                <dd>{prev ? <>{titleOf(prev.step)}{prev.outcome && <> ({prev.outcome})</>} · {v.gate === 'approval' ? t('after your approval') : t('directly')}</> : t('the start of the operation')}</dd>
+                <dd>{prev ? <>{titleOf(prev.step)}{prev.outcome && <> ({prev.outcome})</>} · {v.gate === 'approval' ? t('after your approval') : v.gate === 'files' ? t('after files arrived in the inbox') : t('directly')}</> : t('the start of the operation')}</dd>
                 {map.length > 0 && <><dt>{t('Inputs from it')}</dt><dd>{map.map(([input, file]) => `${input} ← ${file}`).join('; ')}</dd></>}
                 {v.startedAt && <><dt>{t('Started')}</dt><dd>{when(v.startedAt)}</dd></>}
                 {v.finishedAt && <><dt>{t('Ended')}</dt><dd>{when(v.finishedAt)}</dd></>}

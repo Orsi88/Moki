@@ -15,6 +15,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ROOT, workspaceDir, workspaceLabel } from './repo.mjs';
+import { currentAgentName } from './agents.ts';
 
 export type EvolutionKind = 'agent' | 'skill' | 'activity';
 export const EVOLUTION_KINDS: EvolutionKind[] = ['agent', 'skill', 'activity'];
@@ -130,7 +131,13 @@ export function originalChanged(item: EvolvedItem, root = ROOT): boolean {
 const learningsFile = (root: string, projectDir?: string) => (projectDir ? join(projectDir, 'learnings.jsonl') : join(evolutionDir(root), 'learnings.jsonl'));
 const readLearnings = (file: string): Learning[] => {
   if (!existsSync(file)) return [];
-  return readFileSync(file, 'utf8').split('\n').flatMap((line) => { try { return line.trim() ? [JSON.parse(line) as Learning] : []; } catch { return []; } });
+  return readFileSync(file, 'utf8').split('\n').flatMap((line) => {
+    try {
+      if (!line.trim()) return [];
+      const l = JSON.parse(line) as Learning;
+      return [l.kind === 'agent' ? { ...l, name: currentAgentName(l.name) } : l]; // a merged agent's learnings follow it
+    } catch { return []; }
+  });
 };
 
 // What the person taught an item, in their own words: for the whole workspace, or only for one project (kept in it).

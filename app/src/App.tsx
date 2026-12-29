@@ -9,6 +9,7 @@ import { UsageStatus } from './components/UsageStatus';
 import { NoteDialog } from './components/NoteDialog';
 import { Home } from './screens/Home';
 import { refreshUserCss } from './user-css';
+import { listenForNotices, type Notice } from './notices';
 import { WorkspacePicker } from './screens/WorkspacePicker';
 import type { SettingsTab } from './screens/Settings';
 
@@ -43,6 +44,7 @@ export function App() {
   const [launchOnOpen, setLaunchOnOpen] = useState(false);
   const [pendingTerm, setPendingTerm] = useState<TerminalRef | null>(null);
   const [pendingPath, setPendingPath] = useState<string | null>(null); // a file a note window asked to open
+  const [pendingNotice, setPendingNotice] = useState<Notice | null>(null); // a clicked notice: its chat or run opens
   // The open workspace. null: the app starts on the workspace picker, like Obsidian's vault switcher.
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   // Another workspace: its own theme and CSS snippets (.moki/themes, .moki/snippets).
@@ -70,7 +72,8 @@ export function App() {
     const show = (project: string) => { setSettings(null); setProjectId(project); remember(project); };
     const offTerm = window.qa?.onShowTerminal?.((project, terminal) => { setPendingTerm(terminal); show(project); });
     const offPath = window.qa?.onOpenInMain?.((project, path) => { setPendingPath(path); show(project); });
-    return () => { offTerm?.(); offPath?.(); };
+    const offNotice = listenForNotices((n) => { setPendingNotice(n); show(n.project); });
+    return () => { offTerm?.(); offPath?.(); offNotice(); };
   }, []);
 
   // Keeps the same list (and project objects) when nothing changed: a burst of file changes then re-renders nothing.
@@ -182,7 +185,7 @@ export function App() {
   }
   return (
     <>
-      {!WorkspaceLoaded ? null : <WorkspaceLoaded key={`${workspace.id}:${project.id}`} workspaceId={workspace.id} project={project} tools={tools} onOtherProjectTerminal={openTerminal} onHome={home} onNewLooseNote={openQuickNote} noteProjects={projects.filter((p) => !hiddenIds().includes(p.id)).map(({ id, name }) => ({ id, name }))} settings={settings} onSettings={setSettings} onProjectChanged={onProjectChanged} launchOnOpen={launchOnOpen} startSetup={created?.id === project.id && created.setup} startNotice={created?.id === project.id ? created.notice : ''} pendingTerminal={pendingTerm} onPendingTerminal={() => setPendingTerm(null)} pendingPath={pendingPath} onPendingPath={() => setPendingPath(null)} search={search} onSearch={toggleSearch} onFound={openFound} onToolsChanged={loadTools} />}
+      {!WorkspaceLoaded ? null : <WorkspaceLoaded key={`${workspace.id}:${project.id}`} workspaceId={workspace.id} project={project} tools={tools} onOtherProjectTerminal={openTerminal} onHome={home} onNewLooseNote={openQuickNote} noteProjects={projects.filter((p) => !hiddenIds().includes(p.id)).map(({ id, name }) => ({ id, name }))} settings={settings} onSettings={setSettings} onProjectChanged={onProjectChanged} launchOnOpen={launchOnOpen} startSetup={created?.id === project.id && created.setup} startNotice={created?.id === project.id ? created.notice : ''} pendingTerminal={pendingTerm} onPendingTerminal={() => setPendingTerm(null)} pendingPath={pendingPath} onPendingPath={() => setPendingPath(null)} pendingNotice={pendingNotice} onPendingNotice={() => setPendingNotice(null)} search={search} onSearch={toggleSearch} onFound={openFound} onToolsChanged={loadTools} />}
       {note}
       {sync}
     </>

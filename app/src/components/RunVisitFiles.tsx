@@ -50,6 +50,7 @@ export function RunVisitFiles({ project, folder, slot, handoff, tick, open = fal
   const [summary, setSummary] = useState<FileContent | null>(null);
   const [full, setFull] = useState(open);
   const [files, setFiles] = useState<{ path: string; name: string; size: number }[] | null>(null);
+  const [sources, setSources] = useState<{ path: string; name: string }[]>([]); // what regenerates them (source/<step>/)
   const [shown, setShown] = useState('');
   const [preview, setPreview] = useState<FileContent | null>(null);
   const [error, setError] = useState('');
@@ -58,6 +59,7 @@ export function RunVisitFiles({ project, folder, slot, handoff, tick, open = fal
   useEffect(() => {
     if (handoff) api.readFile(project, `${folder}/handoff/${slot}.md`).then(setSummary).catch(() => setSummary(null));
     api.operationOutputs(project, run, slot).then(setFiles).catch(() => setFiles([]));
+    api.operationOutputs(project, run, slot, true).then(setSources).catch(() => setSources([]));
   }, [project, folder, run, slot, handoff, tick]);
 
   const toggle = (path: string) => {
@@ -99,6 +101,11 @@ export function RunVisitFiles({ project, folder, slot, handoff, tick, open = fal
               </li>
             ))}
           </ul>
+          {sources.length > 0 && (
+            <p className="muted small run-sources">{t('To generate again:')}{' '}
+              {sources.map((f, i) => <span key={f.path}>{i > 0 && ', '}<button type="button" className="link small" onClick={() => onOpenFile(f.path)}>{f.name}</button></span>)}
+            </p>
+          )}
         </section>
       )}
       {files && !files.length && !summary && <p className="muted small">{t('It delivered no files.')}</p>}

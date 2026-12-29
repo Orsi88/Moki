@@ -10,7 +10,7 @@ import { hostname } from 'node:os';
 import { createRequire } from 'node:module';
 import { ROOT, SLUG, readJson, workspaceDir, workspaceLabel } from './repo.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
-import { contractLines, isUsableAgent, listAgents, type AgentContract } from './agents.ts';
+import { contractLines, currentAgentName, isUsableAgent, listAgents, type AgentContract } from './agents.ts';
 import { activityRequest, activitySkills, getActivity, listActivities, type ActivityDef, type Effort } from './activities.ts';
 import { MARKERS_FILE, markersForAi, readMarkers } from './markers.ts';
 import { activeLabel, evolvedSkills } from './evolution.ts';
@@ -192,6 +192,7 @@ export interface ProjectSummary {
   defaults: ProjectDefault[]; // what an AI opened in the project without a choice starts with (project.json defaults)
   startInstructions: string; // sent with that start only (project.json startInstructions)
   cleanOutputsAfterContext: boolean; // a finished run's outputs/ go to the trash once its deliverables are in context/ (project.json)
+  notify: boolean; // the desktop app's notices about this project (chat answers, activities, operation steps); project.json notify, on unless false
   pinnedActivities: string[]; // activities pinned to this project's panel, in the order pinned (project.json pinnedActivities)
 }
 
@@ -271,6 +272,7 @@ function summaryOf(id: string, data: Record<string, unknown>, runs: RunState[]):
     defaults: parseDefaults(data.defaults),
     startInstructions: typeof data.startInstructions === 'string' ? data.startInstructions.slice(0, START_INSTRUCTIONS_LIMIT) : '',
     cleanOutputsAfterContext: data.cleanOutputsAfterContext === true,
+    notify: data.notify !== false,
     pinnedActivities: Array.isArray(data.pinnedActivities) ? [...new Set(data.pinnedActivities.filter((s): s is string => typeof s === 'string' && /^[a-z0-9][a-z0-9-]{0,59}$/.test(s)))] : [],
   };
 }
@@ -862,7 +864,7 @@ export function buildPrompt({ project, activity, files = [], note = '', run = ''
   // Resolve an activity's agent here too, so the terminal menu and the app ask for the same role.
   const definition = getActivity(activity, root);
   if (!agent && definition?.target.kind === 'agent') {
-    const name = definition.target.name;
+    const name = currentAgentName(definition.target.name);
     const own = listAgents(root).find((a) => a.name === name && isUsableAgent(a));
     if (!own) throw new Error(`The ${name} agent is not available yet.`);
     agent = { name: own.name, path: own.path };

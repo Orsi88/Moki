@@ -194,6 +194,11 @@ export function DocView({ content, project, mode, initialScrollTop = 0, onScroll
   const [noteClosed, setNoteClosed] = useState(false);
   useEffect(() => { setNoteClosed(false); }, [content.path]);
   const [copied, setCopied] = useState(false);
+  // Pictures an older version pasted inside the text (data: URIs): offered to be moved to files (extractDocImages).
+  const embedded = content.kind === 'markdown' && content.editable ? (content.text.match(/!\[[^\]]*\]\(data:image\//g) ?? []).length : 0;
+  const [extracting, setExtracting] = useState(false);
+  const [extractError, setExtractError] = useState('');
+  useEffect(() => { setExtractError(''); }, [content.path]);
   const [drawingEdit, setDrawingEdit] = useState(false);
   useEffect(() => { setTagsOpen(false); setDrawingEdit(false); }, [content.path]);
   useLayoutEffect(() => {
@@ -347,6 +352,15 @@ export function DocView({ content, project, mode, initialScrollTop = 0, onScroll
           {t('The AI or another program changed this file while you were editing it. Nothing was overwritten.')}
         </Notice>
       )}
+      {embedded > 0 && project && (
+        <Notice className="doc-why" title={t('{n} pictures stored inside this document', { n: embedded })} actions={
+          <button type="button" className="btn btn-sm" disabled={dirty || saving || extracting} onClick={() => {
+            setExtracting(true); setExtractError('');
+            api.extractDocImages(project, content.path).then(() => onReload(), (e: unknown) => setExtractError(e instanceof Error ? e.message : String(e))).finally(() => setExtracting(false));
+          }}>{t('Move them to files')}</button>}>
+          {extractError || t('They make the file heavy and slow to open. Moved to images/ beside it, they stay in the same place in the document.')}
+        </Notice>
+      )}
       {content.kind === 'markdown' && content.editable && large && !quiet && mode === 'source' && (
         <Notice className="doc-why" title={t('Large file, opened as text')} onClose={onQuiet}>
           {t('It stays fast this way, and everything can be edited here. The reading view shows it formatted.')}
@@ -365,8 +379,8 @@ export function DocView({ content, project, mode, initialScrollTop = 0, onScroll
             : <MarkdownBody className="markdown" html={html} text={draft} onChange={content.editable && onCommit ? onCommit : undefined} onClick={onClick} resolveLink={resolveCurrent} />
         )}
         {content.kind === 'markdown' && mode === 'edit' && content.editable && (onCommit
-          ? <CommentedEditor key={content.path} text={draft} path={content.path} onChange={onDraft} onCommit={onCommit} onLink={onLink} hidden={commentsOff} onShow={() => setCommentsOff(false)} saving={saving} />
-          : <LazyTipTap key={content.path} text={draft} path={content.path} onChange={onDraft} onLink={onLink} />)}
+          ? <CommentedEditor key={content.path} text={draft} path={content.path} project={project} onChange={onDraft} onCommit={onCommit} onLink={onLink} hidden={commentsOff} onShow={() => setCommentsOff(false)} saving={saving} />
+          : <LazyTipTap key={content.path} text={draft} path={content.path} project={project} onChange={onDraft} onLink={onLink} />)}
         {content.kind === 'text' && (content.editable
           ? <textarea className="editor" spellCheck value={draft} onChange={(e) => onDraft(e.target.value)} />
           : <pre className="plain">{content.text}</pre>)}
@@ -400,6 +414,14 @@ export function DocView({ content, project, mode, initialScrollTop = 0, onScroll
             <strong>{crumbs[crumbs.length - 1]}</strong>
             <span className="muted small">{formatSize(content.size)}{content.reason ? ` · ${content.reason}` : ''}</span>
             {content.legacy && project && onConverted && <LegacyOffice project={project} path={content.path} onConverted={onConverted} />}
+            {/\.md$/i.test(content.path) && project && (
+              // Too large to open: usually pictures an older version pasted inside the text. Moved to files, it opens.
+              <button type="button" className="btn" disabled={extracting} onClick={() => {
+                setExtracting(true); setExtractError('');
+                api.extractDocImages(project, content.path).then(({ extracted }) => { if (extracted) onReload(); else setExtractError(t('No pictures inside this document.')); }, (e: unknown) => setExtractError(e instanceof Error ? e.message : String(e))).finally(() => setExtracting(false));
+              }}>{t('Move its pictures to files')}</button>
+            )}
+            {extractError && content.kind === 'binary' && <span className="muted small">{extractError}</span>}
             {content.openable
               ? <button type="button" className="btn" onClick={onOpenExternal}><IconExternal size={16} /> {openTitle}</button>
               : <span className="muted small">{t('This type of file is not opened from Moki.')}</span>}

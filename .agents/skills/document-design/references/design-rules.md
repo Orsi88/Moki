@@ -16,12 +16,14 @@ Editorial design for documents: the reader sees the structure before reading a w
 
 ## Alignment and balance
 
-- Text left-aligned; numbers right-aligned in tables; centered only for figures and short captions.
+- Body text as the template sets it: left-aligned by default, justified when the template says so (PDF and Word; Moki's Markdown viewer always shows it left-aligned). Numbers right-aligned in tables; centered for figures, short captions and what the model centers (a title page, a header).
 - Equivalent elements look the same (every finding block, every risk row, every step).
 - Avoid walls: break a long section with a table, a figure or a subsection when it carries different kinds of information.
 
 ## Tables
 
+- A table only when items are compared across two or more attributes; a list of things, one fact each, is a list or prose. Many tables in a row make a document look like a draft: in a report, about one table per section, the rest in prose, a ```` ```kpi ```` block or an appendix.
+- Light borders: the template's thin lines, no heavy rules between every row.
 - A sentence before the table says what it shows and how it is ordered.
 - Header row; the key column first; one fact per cell; units in the header, not in every cell.
 - Up to about seven columns on screen and A4 portrait (`npm run doc-check` warns above that); wider → split into two tables, transpose, or move secondary columns to an appendix.
@@ -33,6 +35,26 @@ Editorial design for documents: the reader sees the structure before reading a w
 - At most one or two callouts per section (`> **Note:** …`, `> **Warning:** …`).
 - Key figures read at a glance as a ```` ```kpi ```` block (four to six at most); a procedure or use-case flow as a ```` ```steps ```` block, its title before it and exceptions after it. Either one replaces the sentence or table that would say the same, never doubles it.
 - Colour comes from the template; a colour or symbol keeps one meaning in the whole document (e.g. red = blocking) and is always paired with a word or icon, so readers who do not distinguish colours get it too.
+
+## Charts
+
+A chart earns its place when it shows something faster than a sentence or a table. Choose it by the question it answers, not for variety:
+
+| Question | Chart |
+|---|---|
+| Which is bigger? Ranking, comparison of categories | Horizontal bars, sorted from largest to smallest |
+| How did it change over time? | Line (several series: at most about four lines) |
+| How is a whole divided? | Pie or donut with at most five slices; more → sorted bars |
+| How do parts change inside totals? | Stacked bars |
+| How are values spread? | Histogram or box plot |
+| Do two measures move together? | Scatter |
+| Where does it concentrate (two dimensions)? | Heat map |
+
+- The title states the conclusion ("Bugs reopened doubled after the migration"), not the topic ("Bugs reopened").
+- Values labeled on the marks when there are few; axis with unit and zero for bars; the series that matters highlighted, the others muted; one colour per meaning in the whole document.
+- Never a chart that only repeats the table next to it; never a pie for a comparison or a 3D effect.
+- Form: in Markdown for Moki, a ```` ```chart ```` block (bar, line, pie). Any other form, or a richer chart the block cannot draw, is a PNG picture made from data (its source kept in the run's `source/`), never SVG (Moki's viewer does not show it).
+- Illustrations (drawings, scenes, icons) only when they explain something, with the detail needed to read them; a vague picture confuses more than none.
 
 ## Figures
 

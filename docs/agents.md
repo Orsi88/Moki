@@ -17,7 +17,7 @@ Categories are defined in `agents/categories.json`. A category used only by your
 
 ```markdown
 ---
-name: requirements-analyst
+name: irene
 description: Reviews user stories before development ... Never writes test cases.
 category: quality
 skills: requirements-review, project-context
@@ -32,9 +32,9 @@ model: sonnet                               # optional: Claude Code subagent mod
 metadata:
   version: "1.0.0"
   status: draft
-  basedOn: requirements-analyst   # only in copies
+  basedOn: irene   # only in copies
 ---
-# Requirements Analyst
+# Irene
 
 ## Role
 ## When to use
@@ -73,7 +73,7 @@ The `framework` category maintains Moki itself, not a project: its agents are fo
 `project.json` may list the agents enabled in that project:
 
 ```json
-{ "agents": ["requirements-analyst", "test-designer"] }
+{ "agents": ["irene", "test-designer"] }
 ```
 
 Without the list, every usable agent is enabled. In the desktop app, **Set up project** (the pencil next to the project's name) has the **Agents in this project** checkboxes that edit this list. The side panel's **Call an agent** opens one of them for a conversation about an idea, without an activity.
@@ -81,7 +81,7 @@ Without the list, every usable agent is enabled. In the desktop app, **Set up pr
 ## Using an agent
 
 - **Desktop app**: in *Open in your AI tool*, choose the agent under **Who should do it?** Agents that use the chosen activity's skill are listed first. The request then starts with `Act as the <name> agent: read <path> and follow it.`
-- **Claude Code**: the built-in agents are also subagents (`.claude/agents/`), so you can ask "use the requirements-analyst agent to review US-310".
+- **Claude Code**: the built-in agents are also subagents (`.claude/agents/`), so you can ask "use the irene agent to review US-310".
 - **Gemini CLI and Antigravity**, started from Moki, also get the project's usable agents as subagents in `<Moki folder>/.gemini/agents/` (name and description, the same instructions). A file you put there yourself is left as it is. An agent installed for one linked folder is also written to that folder's `.gemini/agents/`, and one installed for every project to `~/.gemini/agents/`.
 - **Codex** has no subagent folder. The request tells it which agent file to read and follow. Its `codex agents` command lists past sessions, not these definitions.
 - **Any other tool**: the same request asks the AI to read the agent's file and act as it — `AGENTS.md` lists the agents and tells the AI how.
@@ -98,6 +98,7 @@ Without the app, copy a file from `agents/` to `workspace/library/agents/<catego
 
 In the desktop app, **Settings › Operations** links agents into an operation: each agent is a card (a step) and an arrow passes the files one agent delivers to the next — right away (**Direct**) or after your approval (**Approval**). On an arrow you say which output answers each input of the next agent; inputs nobody answers are asked when the operation starts. Coloured **lanes** split the board into phases (visual only: the arrows set the order).
 
+- An arrow is **Direct** (the next step starts on its own), **Approval** (after your OK) or **Files** (it waits for new files in the project's `inbox/`, such as scanned questionnaires: 30 s after the last one arrives the next step starts by itself and is told which files arrived; approve to go on without them; it moves only while Moki has the project open).
 - From a step with **results**, each dot of its card leads to a different step ("if rejected → fixer"); the arrow without a result (**otherwise**) covers the rest. A result with no arrow ends the operation there.
 - Arrows may go **back** to an earlier step (a loop). A step runs at most N times (set on the board, 3 by default); a loop must have a result to leave it.
 - **Start**: the step chosen with *Start with this step*, or the one no arrow leads to. One step runs at a time (no steps in parallel).
@@ -114,7 +115,7 @@ In the desktop app, **Settings › Operations** links agents into an operation: 
 3. **Start operation** creates a run (`runs/<date>-op-<id>/`): `inputs/request.md` holds the request; each step delivers in `outputs/<step>/` and, when done, writes `handoff/<step>.md`. Moki starts each step in a terminal of its AI, out of sight: the terminal icon on its card shows it, and it closes by itself a few seconds after the step ends.
 4. A step is done when its handoff and its declared outputs are there. Then Moki follows the arrow of its result: the next step starts, or waits for your approval. When no arrow fits the result (or the agent did not say it), or a step reached its limit of runs, the run waits for you to choose the way on, or to end it. Each time a step runs it has its own folders (`outputs/s2`, then `outputs/s2-2` in a loop). Beside the board, the operation's **conversation** keeps what happened (each step started, delivered with its files, stopped), what the agents asked and what you answered or decided; at its bottom, **what it needs from you now** gathers every action: approve what the step before delivered (its files are there) or ask for changes; answer the agent; resume, accept or end a step that stopped; choose the way on. While an agent waits for your answer it writes `waiting/<step>.md` and the run shows **Waiting for you** with the question; answer it right there, at the bottom of the conversation (while a step runs, the same box sends the agent a message): your answer is typed into the agent's terminal when it is open, or, when that terminal is gone (closed, or Moki was restarted), **Answer and resume** starts the step again in a new terminal with the question and your answer (it goes on from what it already delivered). **Resume the step** does the same without an answer. **Pause** lets the running step finish and starts nothing after it; the flag ends the operation where it is, choosing its **final deliverable** among the files it delivered; **Cancel** ends the run and closes the terminal of the step that runs (what was done stays in its folder).
 5. The run opens on its **board**, as it was drawn when the run started: each card shows its role in bold and its agent below it, how its step is doing (in progress — with how long it has run and its last sign of life, **no signal** after 10 minutes without output or files —, waiting for you or your approval, done, failed, cancelled; *not reached yet*, or *skipped* once the run ended on another branch), the result it ended with and how many times it ran; the arrows taken are highlighted. A click on a card shows, beside the board, each time that step ran: the arrow it came by and the inputs it got, its AI, when it started and ended, its result, summary and files, and the run log (`logs/events.log`). **List** shows the same visits one under the other (the only view for runs started before the board was kept). Above them, a bar shows how far the run got, how long it has taken and its rounds; the step at work glows, the arrows taken move, a step waiting for approval rings a bell. Below, each step is a row with its cat, its role and agent, what it is doing, its time and tries. **− % +** zooms the board (also **Ctrl + scroll** on it), ⤢ fits it, and the line under it drags to make it taller; the board of **Settings › Operations** zooms the same way. A completed run earns medals: **First try** (no step failed), **No rework** (every step ran once), **All approved** (nothing sent back) and its **Pace**. With *reduce motion* set in the system, nothing moves.
-6. **Reject** a step waiting for your approval with your reasons: the step before runs again with them (within its limit of runs), or the operation ends, cancelled. If a step's terminal closes before it writes its handoff, the step **fails** and the run is blocked until you **resume the step** (with its AI or another), **accept what it delivered** (choosing how it ended, when the agent has results; the operation goes on from there) or **end the operation**. What it delivered stays in its folder.
+6. **Reject** a step waiting for your approval with your reasons: the step before runs again with them (within its limit of runs), or the operation ends, cancelled. When you commented what it delivered (comments in its Markdown files, notes in its PDFs, opened in Moki), the approval says how many and **Ask for changes with my comments** sends them back: Moki lists each one with its file, page and marked text in `inputs/review-<step>.md`, attaches it to the request with what you wrote, and the step runs again to fix them; the files keep your comments. What only helps the agents understand goes in **Context for the agents** when you start the operation: every step reads it apart from what you want, and it never goes in a deliverable. If a step's terminal closes before it writes its handoff, the step **fails** and the run is blocked until you **resume the step** (with its AI or another), **accept what it delivered** (choosing how it ended, when the agent has results; the operation goes on from there) or **end the operation**. What it delivered stays in its folder.
 7. The side panel shows the status of each run (In progress, Waiting for your approval, Blocked, Paused, Completed); finished runs stay there, folded, as history.
 
 The app has to be open for the next step to start (it can be minimized, or show another project or workspace): every few seconds it checks the steps under way of every project and starts the next one.

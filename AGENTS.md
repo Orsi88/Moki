@@ -67,7 +67,7 @@ An **agent** is a role with instructions, optional skills and an access level. B
 |---|---|---|---|---|
 | `qa-lead` | quality | draft | qa-orchestrator, project-context, requirements-review, test-design, failure-analysis | project-write |
 | `routine-analyst` | quality | draft | routine-analysis, project-context | project-write |
-| `requirements-analyst` | quality | draft | requirements-review, project-context | project-write |
+| `irene` | quality | draft | requirements-review, dispatch, project-context | project-write |
 | `test-designer` | quality | draft | test-design, project-context | project-write |
 | `failure-analyst` | quality | draft | failure-analysis, project-context | project-write |
 | `evidence-builder` | quality | draft | evidence-collection, evidence-sheet, evidence-document, project-context | project-write |
@@ -82,7 +82,6 @@ An **agent** is a role with instructions, optional skills and an access level. B
 | `watson` | documentation | draft | chronicle, document-design, blueprint, document-quality, project-context | project-write |
 | `hudson` | documentation | draft | project-context | project-write |
 | `configurador` | setup | draft | project-context | project-write |
-| `round-reviewer` | quality | draft | requirements-review, dispatch, project-context | project-write |
 | `wiggins` | quality | draft | dispatch, project-context | project-write |
 | `lestrade` | quality | draft | item-report, dispatch, project-context | project-write |
 | `mycroft` | learning | draft | evolution, project-context | read-only |

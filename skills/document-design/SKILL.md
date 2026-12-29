@@ -3,7 +3,7 @@ name: document-design
 description: Editorial design and formatting of any deliverable in the format asked - Markdown in Moki, Word, PDF, spreadsheet or text for a tracker - visual hierarchy, typography and spacing through the Moki template and the project's models, tables that read well, moderate and meaningful emphasis, figures and captions, navigation in long documents, legibility where it will be read. Checks first which template the project has linked, uses Moki's templates (Settings › Templates) and the project's own models, and never breaks a mandatory structure. Use when a document is being produced or finished, usually by Watson after chronicle has organized the content.
 license: MIT
 metadata:
-  version: "0.1.0"
+  version: "0.3.0"
   status: draft
   category: documentation
   phase: "2"
@@ -19,7 +19,7 @@ Make the deliverable look finished and read easily in the medium it will be read
 
 - Settle the **format** and the **look** before producing: the format asked, the project's linked template, the model or template the activity requires.
 - Apply editorial design: hierarchy (title, sections, subsections, body, captions), consistent typography through the template, spacing that groups and separates, consistent alignment, balanced distribution, moderate emphasis with a consistent meaning, accessible contrast.
-- Shape tables, figures, captions and navigation for the format ([formats](references/formats.md)).
+- Shape tables, charts, figures, captions and navigation for the format ([design rules](references/design-rules.md), [formats](references/formats.md)); choose each chart by the question it answers.
 - Use Moki's templates and the project's models ([templates](references/templates.md)); create a template when one is needed; never change an existing one without approval.
 - When a **base file** the person uploaded (Settings › Templates) fits the document, follow it in structure and formatting like an attached example, with the new content and never its example data ([base files](references/templates.md#base-files)).
 
@@ -47,7 +47,7 @@ Does **not**: change the content's meaning (that is the author's and `chronicle`
 1. **`format`** — Settle the format (ask only when nothing sets it) and the destination (Moki viewer, screen, print, tracker editor).
 2. **`look`** — Check **first** whether the project has a template linked in its settings (`project.json` › `template`, Settings › Templates with the project's tag); use it. Then the model the activity or skill requires. A different Moki template only when the user or the deliverable asks. Record which template and model were used.
 3. **`compose`** — Apply the [design rules](references/design-rules.md) and the rules of the format ([formats](references/formats.md)): hierarchy, tables, figures and captions, emphasis, navigation, page layout.
-4. **`produce`** — Write the file in the format, through the generator when there is one; working data (generator JSON, intermediate Markdown) goes to the run's `work/` folder.
+4. **`produce`** — Write the file in the format, through the generator when there is one; the source that generates the final file (the generator JSON, the Markdown given to `npm run pdf`) goes to the run's `source/` folder and is kept, so a later change regenerates it; intermediate data and drafts go to `work/`.
 5. **`hand-over`** — Pass the file to `document-quality` for the final check (Watson does both).
 
 ## Rules and constraints
@@ -68,7 +68,7 @@ Does **not**: change the content's meaning (that is the author's and `chronicle`
 
 ## Output format
 
-The deliverable in the asked format, in the producing run's outputs folder (for example `workspace/projects/<project-id>/runs/<run-id>/outputs/<name>.md`, `.docx`, `.pdf`, `.xlsx`); generator data in `workspace/projects/<project-id>/runs/<run-id>/work/`; a new Moki template, when created, in the workspace templates folder and named in the hand-over.
+The deliverable in the asked format, in the producing run's outputs folder (for example `workspace/projects/<project-id>/runs/<run-id>/outputs/<name>.md`, `.docx`, `.pdf`, `.xlsx`); the source that regenerates it in `workspace/projects/<project-id>/runs/<run-id>/source/` (kept); intermediate data in `workspace/projects/<project-id>/runs/<run-id>/work/`; a new Moki template, when created, in the workspace templates folder and named in the hand-over.
 
 ## Human approval points
 

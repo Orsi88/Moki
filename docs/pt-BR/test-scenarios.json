@@ -658,5 +658,14 @@
   "a later item batch failure never records a partial baseline": "a falha de um lote posterior nunca registra uma referência inicial parcial",
   "empty trees are valid while invalid references and reached query limits stop before item reads": "árvores vazias são válidas; referências inválidas e limites de query atingidos interrompem antes de ler os itens",
   "flat query results and explicit advanced fields retain their existing interpretation": "resultados planos e campos avançados explícitos preservam sua interpretação existente",
-  "a workspace switch during item hydration interrupts before the next batch": "mudar de workspace durante a leitura dos detalhes interrompe antes do próximo lote"
+  "a workspace switch during item hydration interrupts before the next batch": "mudar de workspace durante a leitura dos detalhes interrompe antes do próximo lote",
+  "notices: the first look only records; each new end, wait or failure is news once": "avisos: a primeira olhada só registra; cada fim, espera ou falha nova vira aviso uma vez",
+  "notices: a kind turned off, or a project switched off, gives none; the others keep their sounds": "avisos: um tipo desligado, ou um projeto desligado, não avisa; os outros mantêm seus sons",
+  "notices: hidden only when the focused window shows that very chat or run of that project": "avisos: só ficam ocultos quando a janela em foco mostra aquele mesmo chat ou execução do projeto",
+  "notices: a project's runs notify once per change, with the kind's sound; a project switched off and an off kind give none": "avisos: as execuções de um projeto avisam uma vez por mudança, com o som do tipo; projeto desligado e tipo desligado não avisam",
+  "chat conversations: an answer that ends tells it once (a notice), with its error; the person's own stop does not": "conversas do chat: uma resposta que termina avisa uma vez, com o erro; parar a resposta você mesmo não avisa",
+  "voice: an answer is read as text, without code, diagrams, tables or Markdown marks; a chart says its title": "voz: uma resposta é lida como texto, sem código, diagramas, tabelas nem marcas de Markdown; um gráfico diz o título",
+  "voice models: a file that matches its checksum is kept; one that does not, or is larger, is thrown away": "modelos de voz: um arquivo que bate com o checksum é mantido; um que não bate, ou é maior, é descartado",
+  "voice models: moki-voice: serves the runtime and a ready model's listed files only": "modelos de voz: o moki-voice: serve só o motor e os arquivos listados de um modelo pronto",
+  "the microphone asks before its download; the speaker reads the text of an answer and stops": "o microfone pergunta antes de baixar o modelo; o alto-falante lê o texto de uma resposta e para"
 }

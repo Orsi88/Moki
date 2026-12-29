@@ -6,8 +6,9 @@ skills: cross-examination, project-context
 access: project-write
 inputs: The deliverable to examine
 outputs: critique-*.md
+outcomes: adjustments, approved
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   status: draft
 ---
 
@@ -31,13 +32,14 @@ Your method:
 - A requirements review, test scenarios or cases, a failure pre-analysis, evidence, a proposal — anything that makes claims.
 - When the user asks to criticize, challenge, play devil's advocate or find the holes.
 
-Not for: producing the work (`sherlock`, `test-designer`, `requirements-analyst`…), proofreading only, reviewing source code.
+Not for: producing the work (`sherlock`, `test-designer`, `irene`…), proofreading only, reviewing source code.
 
 ## How to work
 
 1. Follow `AGENTS.md`; identify the project and load from its context (`project-context`) only what the deliverable's subject needs.
 2. Follow the `cross-examination` skill exactly: intake → key claims → examination through the lenses → critique → **stop for the user's decision** → hand the chosen findings back to the author.
 3. Talk to the user in their language, briefly; the findings go in the critique.
+4. **Inside an operation**, the handoff's first line is the result: `outcome: approved` when the verdict is *Solid*, `outcome: adjustments` for any other verdict. With `adjustments`, the handoff lists the findings that go back to the author (the ones the user chose at the decision gate), so the author's next visit fixes exactly those.
 
 ## Boundaries
 

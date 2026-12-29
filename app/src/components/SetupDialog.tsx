@@ -46,6 +46,7 @@ export function SetupDialog({ project, onClose, onSaved }: Props) {
   const [description, setDescription] = useState(project.description);
   const [instructions, setInstructions] = useState(project.startInstructions);
   const [cleanOutputs, setCleanOutputs] = useState(project.cleanOutputsAfterContext);
+  const [notify, setNotify] = useState(project.notify);
   const [defaults, setDefaults] = useState<ProjectDefault[]>(project.defaults);
   const [global, setGlobal] = useState<string[]>([]);
   const [artcraft, setArtcraft] = useState<string[]>([]);
@@ -205,7 +206,7 @@ export function SetupDialog({ project, onClose, onSaved }: Props) {
       // so a project without a list keeps getting every agent.
       await api.setupProject(project.id, {
         name, description, linkedSkills: linked.filter((n) => global.includes(n) || artcraft.includes(n)),
-        defaults, startInstructions: instructions, cleanOutputsAfterContext: cleanOutputs,
+        defaults, startInstructions: instructions, cleanOutputsAfterContext: cleanOutputs, notify,
         ...(pending || agentsChanged ? { agents: enabled } : {}),
         ...(pending ? { contextFiles: files, folders } : {}),
       });
@@ -316,6 +317,13 @@ export function SetupDialog({ project, onClose, onSaved }: Props) {
                 </li>
               ))}
             </ul>
+          </Section>
+
+          <Section title={t('Notifications')} hint={t('Which kinds notify, and their sounds, are in Settings › General.')}>
+            <label className="check-row">
+              <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+              <span>{t('Notify me about this project: chat answers, finished activities and operation steps')}</span>
+            </label>
           </Section>
 
           <Section title={t('Cleanup')} hint={t('Checked when the project opens. What goes stays in the trash and can be recovered.')}>

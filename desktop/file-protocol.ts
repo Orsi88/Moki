@@ -21,7 +21,7 @@ import { IMAGE_LIMIT, IMAGE_TYPES, OFFICE_LIMIT, SLIDES_LIMIT, SLIDE_TYPES, VIDE
 
 export const FILE_SCHEME = 'moki-file';
 const TOKEN = /^[0-9a-f]{48}$/; // hex only: a standard scheme lowercases the host
-const MAX_PER_SCOPE = 64; // grants one window keeps; the oldest goes first
+const MAX_PER_SCOPE = 512; // grants one window keeps (a document of a hundred prints holds one each); the oldest goes first
 
 export interface Served { status: number; headers: Record<string, string>; body?: Readable | string }
 export interface FileGrantDeps {

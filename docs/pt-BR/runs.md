@@ -49,6 +49,7 @@ O Hudson também é um agente: num terminal, peça para ele organizar o projeto 
 Arquivos de rascunho não ficam guardados: usou, são **apagados de vez** (não vão para a lixeira).
 
 - A pasta `work/` de uma execução é apagada assim que ela é concluída ou cancelada (e, se o Moki estava fechado nessa hora, quando o projeto abre).
+- A pasta `source/` fica: ela guarda o que gera cada entrega (o Markdown de um PDF, o JSON de um Word ou Excel, um script gerador), para uma mudança depois gerar de novo em vez de refazer. Numa operação, as fontes de cada passo aparecem abaixo dos arquivos dele, em **Para gerar de novo**.
 - `temporary/` (pedidos enviados à IA, prints colados, renders de inspeção) é esvaziada quando o último terminal de IA do projeto fecha, e quando o projeto abre sem nenhum terminal dele rodando.
 - Os rascunhos do próprio workspace (pedidos de abertura, configuração de MCP de um terminal) são apagados quando o Moki abre e quando os terminais dele fecham.
 - Opcional, nas configurações do projeto (**Limpeza**): a pasta `outputs/` de uma atividade concluída vai para a lixeira quando o projeto abre, se todos os arquivos que ela entregou estiverem em `context/` (movidos para lá ou como cópia idêntica). Vem desligada.

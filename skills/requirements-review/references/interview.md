@@ -6,6 +6,15 @@
 
 Do not present a questionnaire.
 
+### Ask the person only what they can answer
+
+Before each question, decide who can answer it:
+
+- **The person** (the QA or analyst in the conversation): what the story, its attachments, the system they use or the project context can settle. Ask in the interview.
+- **The team** (product, development): a decision nobody wrote down, an intention only the author knows. Do not ask the person to guess: record it as a point for the team (status A CONFIRMAR or PENDENTE) and it goes to the return on the item.
+
+The interview ends when nothing is left that the person can answer; the team's points do not keep it open.
+
 Priority:
 
 **Contradictions → Ambiguities → Fundamental rules → Interaction between rules → Security/Permissions → Data integrity → States → Parameters → Multi-tenancy → Integrations → E-mails → History → Multi-language → Legacy → UI/Prototype**
@@ -68,7 +77,7 @@ Look for new:
 
 If you find something, return to the interview with **one question at a time**.
 
-When done, ask the G1 question exactly (see [vocabulary](vocabulary.md#fixed-questions-at-gates)):
+When done, ask the G1 question of the closing being followed exactly (see [vocabulary](vocabulary.md#fixed-questions-at-gates)); with the matrix closing:
 
 > **"Concluí a validação cruzada e não identifiquei outras questões relevantes. Posso consolidar a revisão e gerar a Matriz de Revisão QA?"**
 
