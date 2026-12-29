@@ -27,6 +27,7 @@ export function OperationLaunch({ project, operation, tools, onClose, onStarted 
   const [chosen, setChosen] = useState<Record<string, string>>({}); // steps whose AI was changed here (or whose agent has none of its own)
   const [answers, setAnswers] = useState<Record<string, OperationAnswer>>({});
   const [context, setContext] = useState('');
+  const [background, setBackground] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const picker = useRef<HTMLInputElement>(null);
@@ -75,6 +76,7 @@ export function OperationLaunch({ project, operation, tools, onClose, onStarted 
         tools: Object.fromEntries(plan.steps.map((s) => [s.id, toolOf(s)])),
         answers: plan.operation.check.initialInputs.map((i) => answer(i.step, i.input)),
         context,
+        background,
       });
       onStarted(run);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
@@ -112,6 +114,7 @@ export function OperationLaunch({ project, operation, tools, onClose, onStarted 
               <li key={s.id}>
                 <span className="ops-run-agent">{s.role || s.agent}</span>{s.role && <span className="muted small">{s.agent}</span>}
                 {s.gate === 'approval' && <span className="pill pill-awaiting-approval">{t('After your approval')}</span>}
+                {s.gate === 'files' && <span className="pill pill-awaiting-approval">{t('After files arrive in the inbox')}</span>}
                 {s.mcps.some((m) => m.mode === 'execute') && <span className="pill pill-warn">{t('Executes via MCP')}</span>}
                 <span className="ops-run-ai">
                   {mode === 'agents'
@@ -130,6 +133,11 @@ export function OperationLaunch({ project, operation, tools, onClose, onStarted 
         <h2>{t('What do you want?')}</h2>
         <textarea rows={3} value={context} onChange={(e) => setContext(e.target.value)} maxLength={20000} aria-label={t('What do you want?')}
           placeholder={t('The goal, the scope, what the agents should know (e.g. Review the login stories of sprint 12 and design their tests).')} />
+        <label className="ops-run-field">
+          <span className="small">{t('Context for the agents (not in the deliverable)')}</span>
+          <textarea rows={2} value={background} onChange={(e) => setBackground(e.target.value)} maxLength={20000}
+            placeholder={t('What helps them understand but must not appear in what they deliver (e.g. development time, clients involved).')} />
+        </label>
       </section>
 
       {op.check.initialInputs.length > 0 && (

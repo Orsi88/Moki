@@ -17,17 +17,9 @@ const DESCRIBE = /^\s*test\.describe(?:\.serial)?\((['"`])((?:\\.|(?!\1).)*)\1/;
 // [file, area, kind] rules, first match wins: area and kind of the tests whose title matches.
 const U = 'Unit';
 const I = 'Integration';
-const RULES = {
-  'hudson.test.ts': [[/./, 'Activities and runs', I]],
-  'md-raw.test.ts': [[/./, 'Rendering', U]],
-  'note-assist.test.ts': [[/./, 'Notes', U]],
-  'terminal-drop.test.ts': [[/./, 'Launching AI tools', U]],
-  'html-comments.test.ts': [[/^HTML comment service/, 'Files and confinement', I], [/./, 'Rendering', U]],
-  'html-preview.test.ts': [[/./, 'Files and confinement', U]],
-  'office-editor.test.ts': [[/^Office service|^legacy conversion/, 'Rendering', I], [/./, 'Rendering', U]],
-  'office-native.test.ts': [[/./, 'Rendering', I]],
-  'project-watch.test.ts': [[/./, 'Files and confinement', U]],
-  'desktop.test.ts': [
+// tests/desktop-*.test.ts: the service tests, split by area; the titles decide the area.
+const DESKTOP = [
+    [/^notices:/, 'Notifications', I],
     [/^projects and project creation|^project name and description|^deleting a project|^tree lists|^project settings|^an AI opened in the project starts/, 'Projects', I],
     [/^fs-guard/, 'Files and confinement', U],
     [/^project ids:/, 'Files and confinement', U],
@@ -42,7 +34,9 @@ const RULES = {
     [/^launcher keeps user text/, 'Launching AI tools', U],
     [/^launch |^install plans|^a missing installable|^run-tool:|^non-ASCII|^app plugins|^plugins per project|^terminal tabs|^calling into a terminal/, 'Launching AI tools', I],
     [/^tags /, 'Tags', I],
-    [/^operations|^operation recipe/, 'Multi-agent operations', I],
+    [/^operations|^operation recipe|^an operation keeps|^Moriarty declares/, 'Multi-agent operations', I],
+    [/^tree:|^a video reads|^a pasted picture/, 'Files and confinement', I],
+    [/^Settings › General/, 'Settings', I],
     [/^agent library|^agents in operations|^agents per project|^agents created/, 'Agents', I],
     [/^skill registry|^create skill|^global tab|^set up:|^blank project|^upload of skills and agents|^upload from a zip|^bring to a project/, 'Skills and set up', I],
     [/^linked folder|^open a folder|^repository tab/, 'Linked folder', I],
@@ -61,7 +55,24 @@ const RULES = {
     [/^an activity pinned/, 'Activities', I],
     [/^Deliveries:/, 'Activities and runs', I],
     [/^workspace scratch files|^an activity effort level|^files mentioned with @/, 'Launching AI tools', I],
-  ],
+  ];
+
+const RULES = {
+  'hudson.test.ts': [[/./, 'Activities and runs', I]],
+  'md-raw.test.ts': [[/./, 'Rendering', U]],
+  'note-assist.test.ts': [[/./, 'Notes', U]],
+  'terminal-drop.test.ts': [[/./, 'Launching AI tools', U]],
+  'desktop-files.test.ts': DESKTOP,
+  'desktop-install.test.ts': DESKTOP,
+  'desktop-launch.test.ts': DESKTOP,
+  'desktop-operations.test.ts': DESKTOP,
+  'desktop-projects.test.ts': DESKTOP,
+  'desktop-skills.test.ts': DESKTOP,
+  'html-comments.test.ts': [[/^HTML comment service/, 'Files and confinement', I], [/./, 'Rendering', U]],
+  'html-preview.test.ts': [[/./, 'Files and confinement', U]],
+  'office-editor.test.ts': [[/^Office service|^legacy conversion/, 'Rendering', I], [/./, 'Rendering', U]],
+  'office-native.test.ts': [[/./, 'Rendering', I]],
+  'project-watch.test.ts': [[/./, 'Files and confinement', U]],
   'framework.test.mjs': [
     [/^real repository|^fixture passes|^qa assistant/, 'Framework', I],
     [/./, 'Framework', U],
@@ -124,6 +135,30 @@ const RULES = {
   'wiki.test.mjs': [[/./, 'Documentation', U]],
   'favorites.test.ts': [[/^only the known/, 'Favorites', I], [/./, 'Favorites', U]],
   'activities.test.ts': [[/^service:|^launching:/, 'Activities', I], [/./, 'Activities', U]],
+  'ai-accounts.test.ts': [[/./, 'AI accounts', U]],
+  'app-update.test.ts': [[/./, 'Installer', U]],
+  'chat-actions.test.ts': [[/./, 'Chat', U]],
+  'chat-charts.test.ts': [[/./, 'Chat', U]],
+  'chat.test.ts': [[/^chat service|^chat conversations|^chat queue|^chat model/, 'Chat', I], [/./, 'Chat', U]],
+  'configure-bundle.test.ts': [[/./, 'Configurador', I]],
+  'doc-images.test.ts': [[/./, 'Rendering', U]],
+  'evolution.test.ts': [[/./, 'Agents', I]],
+  'ide-chat.test.ts': [[/./, 'Chat', U]],
+  'is-main.test.mjs': [[/./, 'Framework', U]],
+  'lab.test.ts': [[/./, 'Rendering', U]],
+  'math-formulas.test.ts': [[/./, 'Math graphs', U]],
+  'math.test.ts': [[/./, 'Math graphs', U]],
+  'math3d.test.ts': [[/./, 'Math graphs', U]],
+  'mcp-bundle.test.mjs': [[/./, 'MCP servers', I]],
+  'operations-ui.test.ts': [[/./, 'Multi-agent operations', U]],
+  'preferences.test.ts': [[/./, 'Settings', U]],
+  'notify.test.ts': [[/./, 'Notifications', U]],
+  'voice.test.ts': [[/./, 'Chat', U]],
+  'review-comments.test.ts': [[/./, 'Multi-agent operations', U]],
+  'slide-notes.test.ts': [[/./, 'Rendering', U]],
+  'slides.test.ts': [[/./, 'Rendering', U]],
+  'word-live.test.ts': [[/./, 'Word open outside Moki', U]],
+  'workspace-sync.test.ts': [[/./, 'Workspaces', U]],
 };
 
 const unescape = (s) => s.replace(/\\(['"`\\])/g, '$1');
@@ -158,7 +193,7 @@ for (const file of readdirSync(join(root, 'tests')).filter((f) => /\.test\.(ts|m
 const blockName = (b) => { const n = b.replace(/^Moki /, ''); return `${n.charAt(0).toUpperCase()}${n.slice(1)} (UI)`; };
 for (const t of scan('tests/ui/app.spec.ts')) rows.push({ ...t, file: 'tests/ui/app.spec.ts', area: blockName(t.block), kind: 'Interface' });
 
-for (const [file, area] of [['diagrams.spec.ts', 'Rendering (UI)'], ['hudson.spec.ts', 'Activities and runs (UI)'], ['internal-links.spec.ts', 'Rendering (UI)'], ['md-edit.spec.ts', 'Rendering (UI)'], ['note-assist.spec.ts', 'Notes (UI)'], ['notes-layout.spec.ts', 'Projects (UI)'], ['terminal-images.spec.ts', 'Launching AI tools (UI)'], ['wiki-shots.spec.ts', 'Documentation (UI)']]) {
+for (const [file, area] of [['diagrams.spec.ts', 'Rendering (UI)'], ['hudson.spec.ts', 'Activities and runs (UI)'], ['internal-links.spec.ts', 'Rendering (UI)'], ['md-edit.spec.ts', 'Rendering (UI)'], ['note-assist.spec.ts', 'Notes (UI)'], ['notes-layout.spec.ts', 'Projects (UI)'], ['terminal-images.spec.ts', 'Launching AI tools (UI)'], ['wiki-shots.spec.ts', 'Documentation (UI)'], ['voice.spec.ts', 'Voice in the chat (UI)']]) {
   for (const t of scan('tests/ui/' + file)) rows.push({ ...t, file: 'tests/ui/' + file, area, kind: 'Interface' });
 }
 for (const t of scan('tests/ui/workspace-features.spec.ts')) rows.push({ ...t, file: 'tests/ui/workspace-features.spec.ts', area: 'Document editors (UI)', kind: 'Interface' });
@@ -195,9 +230,9 @@ const TEXT = {
       'Activities and runs': 'Atividades e execuções', Agents: 'Agentes', 'Multi-agent operations': 'Operações multiagente', 'Skills and set up': 'Skills e configuração',
       'Linked folder': 'Pasta vinculada', 'MCP servers': 'Servidores MCP', 'App bridge (IPC)': 'Ponte do app (IPC)', Installer: 'Instalador',
       'Status bar usage': 'Uso na barra de status', Translations: 'Traduções', 'IDE: panel API': 'IDE: API do painel', 'IDE: context and MCP server': 'IDE: contexto e servidor MCP',
-      'Tabs and views': 'Abas e visões', Theme: 'Tema', Dialogs: 'Diálogos',
+      'Tabs and views': 'Abas e visões', Theme: 'Tema', Dialogs: 'Diálogos', Notifications: 'Notificações',
       'IDE icon': 'Ícone da IDE', Framework: 'Framework', Documentation: 'Documentação',
-      'Rendering (UI)': 'Renderização (UI)', 'Activities and runs (UI)': 'Atividades e execuções (UI)', 'Notes (UI)': 'Notas (UI)', 'Projects (UI)': 'Projetos (UI)', 'Launching AI tools (UI)': 'Abrir ferramentas de IA (UI)', 'Documentation (UI)': 'Documentação (UI)', 'Document editors (UI)': 'Editores de documentos (UI)', 'Settings (UI)': 'Configurações (UI)', 'Tags (UI)': 'Tags (UI)', 'Workspaces (UI)': 'Workspaces (UI)', 'Project tree (UI)': 'Árvore do projeto (UI)',
+      'Rendering (UI)': 'Renderização (UI)', 'Activities and runs (UI)': 'Atividades e execuções (UI)', 'Notes (UI)': 'Notas (UI)', 'Projects (UI)': 'Projetos (UI)', 'Launching AI tools (UI)': 'Abrir ferramentas de IA (UI)', 'Documentation (UI)': 'Documentação (UI)', 'Document editors (UI)': 'Editores de documentos (UI)', 'Settings (UI)': 'Configurações (UI)', 'Voice in the chat (UI)': 'Voz no chat (UI)', 'Tags (UI)': 'Tags (UI)', 'Workspaces (UI)': 'Workspaces (UI)', 'Project tree (UI)': 'Árvore do projeto (UI)',
       'Operations in a project (UI)': 'Operações num projeto (UI)', 'Terminals outlive the project screen (UI)': 'Terminais que continuam fora do projeto (UI)',
       'MCP servers list (UI)': 'Lista de servidores MCP (UI)', 'PDF comments (UI)': 'Comentários em PDF (UI)',
       'Finding the AI tools': 'Encontrar as ferramentas de IA', Activities: 'Atividades', 'Activities (UI)': 'Atividades (UI)', Favorites: 'Favoritos', 'Favorites (UI)': 'Favoritos (UI)', 'Settings without a project (UI)': 'Configurações sem projeto (UI)',

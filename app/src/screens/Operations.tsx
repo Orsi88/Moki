@@ -19,7 +19,7 @@ import { recall, remember } from '../prefs';
 import { IconAgent, IconCollapse, IconDownload, IconExpand, IconLanes, IconTrash, IconUpload, IconX } from '../components/Icons';
 import { BackArrow, ListHead, ListTabs, ListTools, countLabel, matchesQuery } from '../components/ListPage';
 import { StarButton, useFavorites } from '../components/Favorites';
-import { arrowPath, BOARD_H, BOARD_W, CARD_H, CARD_W, cardHeight, dotOffset, dotsFor, LANE_HEAD } from '../components/opsBoard';
+import { arrowPath, BOARD_H, BOARD_W, CARD_H, CARD_W, cardHeight, dotOffset, dotsFor, gateLabel, LANE_HEAD, waits } from '../components/opsBoard';
 import { confirmDialog } from '../dialogs';
 import { BoardZoomControls, useBoardZoom } from '../components/boardZoom';
 
@@ -456,7 +456,7 @@ export function Operations({ tools }: Props) {
                   </defs>
                   {draft.links.map((l, i) => {
                     const c = curve(l);
-                    return c && <path key={i} className={`ops-arrow${i === linkIndex ? ' on' : ''}${l.gate === 'approval' ? ' gated' : ''}`} d={c.d} markerEnd="url(#ops-head)" />;
+                    return c && <path key={i} className={`ops-arrow${i === linkIndex ? ' on' : ''}${waits(l.gate) ? ' gated' : ''}`} d={c.d} markerEnd="url(#ops-head)" />;
                   })}
                   {linking && (() => { const a = pos(linking.from); return a ? <path className="ops-arrow linking" d={`M${a.x + CARD_W} ${a.y + dotY(linking.from, linking.when)} L${linking.x} ${linking.y}`} markerEnd="url(#ops-head)" /> : null; })()}
                 </svg>
@@ -465,9 +465,9 @@ export function Operations({ tools }: Props) {
                   if (!c) return null;
                   const when = l.when || otherwise(l.from);
                   return (
-                    <button key={i} type="button" className={`ops-gate${l.gate === 'approval' ? ' gated' : ''}${i === linkIndex ? ' on' : ''}`} style={{ left: c.mid.x, top: c.mid.y - 14 }}
+                    <button key={i} type="button" className={`ops-gate${waits(l.gate) ? ' gated' : ''}${i === linkIndex ? ' on' : ''}`} style={{ left: c.mid.x, top: c.mid.y - 14 }}
                       onClick={() => setSel({ kind: 'link', i })} aria-label={when ? t('Arrow {from} to {to}, when {result}', { from: stepName(l.from), to: stepName(l.to), result: when }) : t('Arrow {from} to {to}', { from: stepName(l.from), to: stepName(l.to) })}>
-                      {when && <span className="ops-gate-when">{when}</span>}{l.gate === 'approval' ? t('Approval') : t('Direct')}
+                      {when && <span className="ops-gate-when">{when}</span>}{gateLabel(l.gate, t)}
                     </button>
                   );
                 })}
@@ -547,6 +547,7 @@ export function Operations({ tools }: Props) {
                             <legend className="muted small">{t('When {from} finishes', { from: stepName(selectedLink.from) })}</legend>
                             <label className={selectedLink.gate === 'auto' ? 'on' : ''}><input type="radio" name="gate" checked={selectedLink.gate === 'auto'} onChange={() => setLink(linkIndex, { gate: 'auto' })} /> {t('Go on to {to} right away', { to: stepName(selectedLink.to) })}</label>
                             <label className={selectedLink.gate === 'approval' ? 'on' : ''}><input type="radio" name="gate" checked={selectedLink.gate === 'approval'} onChange={() => setLink(linkIndex, { gate: 'approval' })} /> {t('Wait for my approval')}</label>
+                            <label className={selectedLink.gate === 'files' ? 'on' : ''} title={t('It goes on by itself 30 s after the last new file arrives in the project inbox, or when you approve.')}><input type="radio" name="gate" checked={selectedLink.gate === 'files'} onChange={() => setLink(linkIndex, { gate: 'files' })} /> {t('Wait for files in the inbox (or my approval)')}</label>
                           </fieldset>
                           {always && <p className="warn-text small">{t('{to} executes through an MCP: the operation always asks you before it.', { to: stepName(selectedLink.to) })}</p>}
                         </Block>
@@ -649,7 +650,7 @@ export function Operations({ tools }: Props) {
                                   <button type="button" className="link" onClick={() => setSel({ kind: 'link', i })}>→ {stepName(l.to)}</button>
                                   <span className="ops-tags">
                                     {(l.when || otherwise(l.from)) && <span className="ops-tag from">{l.when || otherwise(l.from)}</span>}
-                                    <span className={`ops-tag ${l.gate === 'approval' ? 'ask' : ''}`}>{l.gate === 'approval' ? t('Approval') : t('Direct')}</span>
+                                    <span className={`ops-tag ${waits(l.gate) ? 'ask' : ''}`}>{gateLabel(l.gate, t)}</span>
                                   </span>
                                 </li>
                               ))}

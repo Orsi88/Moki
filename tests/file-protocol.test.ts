@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFileGrants, parseRange, servable, type Served } from '../desktop/file-protocol.ts';
+import { NO_SYMLINKS, SYMLINKS } from './symlinks.ts';
 import { IMAGE_LIMIT, OFFICE_LIMIT, SLIDES_LIMIT, VIDEO_LIMIT } from '../desktop/fs-guard.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'moki-file-')));
@@ -39,8 +40,7 @@ before(() => {
   writeFileSync(join(linked, 'doc.pdf'), BODY);
   writeFileSync(join(other, 'beta.pdf'), BODY);
   writeFileSync(join(outside, 'secret.pdf'), 'secret');
-  symlinkSync(join(outside, 'secret.pdf'), join(proj, 'link.pdf'));
-  symlinkSync(outside, join(proj, 'dir'));
+  if (SYMLINKS) { symlinkSync(join(outside, 'secret.pdf'), join(proj, 'link.pdf')); symlinkSync(outside, join(proj, 'dir')); }
   mkdirSync(join(proj, 'folder.pdf'));
   writeFileSync(join(proj, 'big.pdf'), '');
   truncateSync(join(proj, 'big.pdf'), OFFICE_LIMIT + 1); // sparse: costs nothing on disk
@@ -133,8 +133,10 @@ test('moki-file refuses to grant anything outside the project: .., absolute path
   assert.equal(grant(join(proj, '..', '..', '..', 'outside', 'secret.pdf')), null);
   assert.equal(grant(join(outside, 'secret.pdf')), null);
   assert.equal(grant('/etc/passwd'), null);
-  assert.equal(grant(join(proj, 'link.pdf')), null, 'a symlink to a file outside');
-  assert.equal(grant(join(proj, 'dir', 'secret.pdf')), null, 'a symlink to a folder outside');
+  if (SYMLINKS) { // without them (Windows without Developer Mode) the two links below do not exist
+    assert.equal(grant(join(proj, 'link.pdf')), null, 'a symlink to a file outside');
+    assert.equal(grant(join(proj, 'dir', 'secret.pdf')), null, 'a symlink to a folder outside');
+  }
   assert.equal(grant(join(other, 'beta.pdf'), 'acme'), null, 'a file of another project');
   assert.equal(grant(join(proj, 'report.pdf'), 'nobody'), null, 'a project that does not exist');
   assert.ok(grant(join(linked, 'doc.pdf')), 'the linked folder is part of the project');
@@ -181,7 +183,7 @@ test('only GET and HEAD are served', async () => {
   }
 });
 
-test('a symlink put in the file\'s place after the grant stops it being served', async () => {
+test('a symlink put in the file\'s place after the grant stops it being served', { skip: NO_SYMLINKS }, async () => {
   writeFileSync(join(proj, 'swap.pdf'), BODY);
   const url = grant(join(proj, 'swap.pdf'));
   assert.equal((await get(url)).status, 200);

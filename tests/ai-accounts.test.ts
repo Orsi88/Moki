@@ -165,3 +165,20 @@ test('ai accounts: signing in runs the tool\'s login for that account, keeps the
   assert.equal((await accounts.status('codex', '.codex-novo')).login, undefined);
   assert.throws(() => accounts.loginCode('codex', '.codex-novo', 'abcd'), /No sign-in is running/);
 });
+
+test('ai accounts: a status that never answers is unavailable after the wait, never "signed out"', async (t) => {
+  const { dir, settings } = home(t);
+  const tools = fakeTools(t, () => null); // the tool starts and says nothing
+  const killed: ChildProcess[] = [];
+  const start: SpawnTool = (file, args, env) => {
+    const child = tools.start(file, args, env);
+    Object.assign(child, { kill: () => { killed.push(child); return true; } }); // a real process closes later, not inside kill()
+    return child;
+  };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const accounts = createAiAccounts(dir, settings, tools.env, undefined, start);
+  const pending = accounts.status('claude', '.claude');
+  t.mock.timers.tick(20_000);
+  assert.equal((await pending).state, 'unavailable');
+  assert.equal(killed.length, 1, 'the silent tool is stopped');
+});

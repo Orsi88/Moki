@@ -42,6 +42,7 @@ import { evolutionItem } from '../scripts/lib/evolution-check.ts';
 import { lineDiff } from '../scripts/lib/text-diff.ts';
 import { readableInputs } from '../scripts/lib/docx.ts';
 import { MAX_PACK_BYTES, checkOperation, stepRole, cleanOperation, formatMessage, freeOperationId, libraryAgentsOf, listOperations, packOperation, removeOperation, seedExample, suggestOutput, unpackOperation, writeOperation, type OperationAgent, type PackedAgent } from '../scripts/lib/operations.ts';
+import { mdReview, pdfReview, reviewRequest, type ReviewComment } from '../scripts/lib/review-comments.ts';
 import { accept, advance, answered, approve, canRedo, cancel, createOperationRun, runChat, decide, deliveredFiles, finish, isOperationRun, markStarted, missingOutputs, readRun, reject, resume, retry, runEvents, startFailed, setPaused, stepExited, stepPrompt, type RunRequest } from '../scripts/lib/operation-runs.ts';
 import { markdownToHtml } from '../scripts/lib/markdown.mjs';
 import { allFavorites, isFavoriteKind, setFavoriteOf } from '../scripts/lib/favorites.ts';
@@ -78,10 +79,11 @@ import { archiveRoutine, decideProposal, deleteRoutine, dismissVisibleNotes, dup
 import { listExecutions, listProposals, listRoutineFiles, readReport, readRoutine, type UpdateReport } from '../scripts/lib/routines.ts';
 import { ensureMarkers, saveMarkers } from '../scripts/lib/markers.ts';
 import { readPreferences, setPreference } from '../scripts/lib/preferences.ts';
+import { noticeSound, runChanges, type Notice } from './notify.ts';
 import { checkUpdate, downloadInstaller, type UpdateInfo } from './app-update.ts';
 import { listLabs, listVersions, readLab, readLabState, restoreLab, saveLab, writeLabState } from '../scripts/lib/lab/store.ts';
 import { validateLab } from '../scripts/lib/lab/engine.ts';
-import { AGENT_AIS, GEMINI_AGENT_MARK, cleanContract, duplicateAgent, geminiAgent, isUsableAgent, libraryAgentText, libraryDir, listAgents, listCategories, parseAgent, syncGeminiAgents, validateAgent, validateContract, withContract, withProfile, withSkills, type Agent, type AgentContract } from '../scripts/lib/agents.ts';
+import { AGENT_AIS, GEMINI_AGENT_MARK, cleanContract, currentAgentName, duplicateAgent, geminiAgent, isUsableAgent, libraryAgentText, libraryDir, listAgents, listCategories, parseAgent, syncGeminiAgents, validateAgent, validateContract, withContract, withProfile, withSkills, type Agent, type AgentContract } from '../scripts/lib/agents.ts';
 
 export class ServiceError extends Error {}
 // Shown after a launch when a project has the codegraph plugin on and the command is not installed.
@@ -127,6 +129,7 @@ export interface Deps {
   chatCommand?: ChatSessionOptions['command']; // tests replace the AI with a local script
   artifactViewer?: ArtifactViewer; // Claude artifacts opened from a chat answer (desktop app only)
   chatChanged?: (project: string, id: string) => void; // a live conversation changed: the window reads it again
+  notice?: (notice: Notice) => void; // an AI answered in a chat, with the person's notices on (desktop/notify.ts)
   runInstaller?: (file: string) => void; // runs a verified Moki installer and closes the app (installed app only; a checkout updates with git)
 }
 
@@ -303,7 +306,18 @@ const APPEARANCE_FILE = /^[\w .()-]{1,80}\.css$/i; // a theme or snippet file na
 
 export function createService(root: string, deps: Deps) {
   // aiAccounts is made further down: the account is read only when a message is sent
-  const conversations = createConversations((dir, id) => deps.chatChanged?.(basename(dir), id), (tool) => aiAccounts.active(tool));
+  const conversations = createConversations((dir, id) => deps.chatChanged?.(basename(dir), id), (tool) => aiAccounts.active(tool), (dir, record, error) => {
+    try {
+      const project = basename(dir);
+      const summary = projectSummary(project, root);
+      const sound = noticeSound('chat', readPreferences(workspaceDir(root)), summary.notify);
+      const text = (error || record.messages.at(-1)?.text || '').replace(/\s+/g, ' ').trim();
+      if (sound) deps.notice?.({ kind: 'chat', sound, project, projectName: summary.name, here: true, state: error ? 'failed' : 'answered',
+        label: record.title, detail: text.length > 140 ? `${text.slice(0, 139)}…` : text, chat: { id: record.id, tool: record.tool } });
+    } catch { /* a notice never breaks the conversation */ }
+  });
+  // What each project's runs were when last looked at (runNotices), by workspace and project.
+  const runsSeen = new Map<string, Map<string, string>>();
   let projectsScan: Promise<ProjectSummary[]> | null = null; // the `projects` scan in flight, or finished less than PROJECTS_TTL_MS ago
   let projectsDoneAt = 0; // when projectsScan finished (0: still running)
   // Every project path goes through the active workspace; it starts as the one opened last.
@@ -562,7 +576,7 @@ export function createService(root: string, deps: Deps) {
   };
 
   const findAgent = (name: unknown): Agent => {
-    const agent = listAgents(root).find((a) => a.name === name);
+    const agent = listAgents(root).find((a) => a.name === currentAgentName(String(name)));
     if (!agent) throw new ServiceError('Unknown agent.');
     return agent;
   };
@@ -1482,7 +1496,7 @@ export function createService(root: string, deps: Deps) {
     const check = checkOperation(op, agents);
     if (check.errors.length) throw new ServiceError(`This operation cannot start: ${check.errors.map(formatMessage).join(' ')}`);
     if (!check.order.length) throw new ServiceError('This operation has no steps.');
-    const r = (raw ?? {}) as { tools?: unknown; answers?: unknown; context?: unknown };
+    const r = (raw ?? {}) as { tools?: unknown; answers?: unknown; context?: unknown; background?: unknown };
     const installed = toolsNow();
     const tools: Record<string, string> = {};
     for (const sid of check.order) {
@@ -1501,8 +1515,9 @@ export function createService(root: string, deps: Deps) {
       return { step: String(x.step ?? ''), input: String(x.input ?? ''), text: cleanPrompt(String(x.text ?? '')).slice(0, 20_000), files };
     }).filter((a) => wanted.has(`${a.step}:${a.input}`));
     const context = cleanPrompt(String(r.context ?? '')).slice(0, 20_000);
+    const background = cleanPrompt(String(r.background ?? '')).slice(0, 20_000);
     const withFiles = agents.map((a) => ({ ...a, file: agentFile(a), servers: serversForAgent(project, a.mcps, root).servers }));
-    return failing(() => createOperationRun(projectDir(project), project, op, withFiles, check.order, { tools, answers, context }));
+    return failing(() => createOperationRun(projectDir(project), project, op, withFiles, check.order, { tools, answers, context, ...(background ? { background } : {}) }));
   };
   const routineHooks = (): RunHooks => ({
     agents: operationAgents(),
@@ -2455,10 +2470,11 @@ export function createService(root: string, deps: Deps) {
     startOperation: (project: string, id: unknown, raw: unknown) => beginOperation(project, id, raw),
     operationRuns: (project: string) => listRuns(project, root).filter(isOperationRun).map((run) => run),
     // The files one step delivered (outputs/<slot>), for the run screen to show them in place.
-    operationOutputs: (project: string, runId: unknown, slot: unknown) => {
+    // source: what regenerates the step's deliverables (source/<step>/), instead of the deliverables themselves.
+    operationOutputs: (project: string, runId: unknown, slot: unknown, source?: unknown) => {
       const dir = runDir(project, runId);
       if (typeof slot !== 'string' || !/^[\w.-]+$/.test(slot)) throw new ServiceError('Unknown step.');
-      const base = join(dir, 'outputs', slot);
+      const base = join(dir, source === true ? 'source' : 'outputs', slot);
       const rel = posix(relative(projectDir(project), base));
       const files: { path: string; name: string; size: number }[] = [];
       const walk = (d: string, prefix: string): void => {
@@ -2507,6 +2523,23 @@ export function createService(root: string, deps: Deps) {
       }
       return started;
     }),
+    // The notices the project's runs give since the last look (desktop/notify.ts); the main process asks every few
+    // seconds for each project with a terminal running. The first look only records.
+    runNotices: (project: string, workspace?: string): Notice[] => {
+      const here = !workspace || resolve(workspace) === resolve(workspaceDir(root));
+      return inWorkspace(workspace, () => {
+      const key = `${resolve(workspaceDir(root))}\0${project}`;
+      const { changes, seen } = runChanges(runsSeen.get(key), listRuns(project, root));
+      runsSeen.set(key, seen);
+      if (!changes.length) return [];
+      const summary = projectSummary(project, root);
+      const prefs = readPreferences(workspaceDir(root));
+      return changes.flatMap((c): Notice[] => {
+        const sound = noticeSound(c.kind, prefs, summary.notify);
+        return sound ? [{ kind: c.kind, sound, project, projectName: summary.name, here, state: c.state, label: c.label, detail: '', run: c.run }] : [];
+      });
+      });
+    },
     // Kept for the IDE companion: the steps to start now (it starts them in its own terminals).
     advanceOperations: (project: string) => {
       projectDir(project);
@@ -2556,6 +2589,35 @@ export function createService(root: string, deps: Deps) {
       const reasons = cleanPrompt(String(notes ?? ''));
       const list = attachedFiles(project, files);
       return failing(() => reject(runDir(project, runId), reasons, redo === true, 'user', list, withAttached(project, reasons, list)));
+    },
+    // Your comments on what the step before delivered (its Markdown and PDF files), while the run waits for your approval.
+    operationReviewComments: async (project: string, runId: unknown): Promise<ReviewComment[]> => {
+      const dir = runDir(project, runId);
+      const run = readRun(dir);
+      const last = run.visits.at(-1);
+      const prev = run.visits.find((v) => v.slot === last?.from);
+      if (last?.status !== 'awaiting-approval' || !prev) return [];
+      const out: ReviewComment[] = [];
+      for (const f of deliveredFiles(dir, run).filter((x) => x.slot === prev.slot)) {
+        if (/\.md$/i.test(f.path)) out.push(...mdReview(f.path, readFileSync(join(projectDir(project), f.path), 'utf8')));
+        // A PDF whose comments cannot be read here (no PDF reader, a damaged file) adds none; the others still go.
+        else if (/\.pdf$/i.test(f.path)) out.push(...pdfReview(f.path, await service.pdfComments(project, f.path).catch(() => [])));
+      }
+      return out;
+    },
+    // "Ask for changes with my comments": the list goes in a file of the run (a reason is one line: it is typed into a
+    // terminal), attached to the request for changes with what you wrote.
+    rejectWithComments: async (project: string, runId: unknown, notes: unknown, files?: unknown) => {
+      const comments = await service.operationReviewComments(project, runId);
+      if (!comments.length) throw new ServiceError('There are no comments in what this step delivered.');
+      const dir = runDir(project, runId);
+      const slot = readRun(dir).visits.at(-1)?.from ?? '';
+      const review = `runs/${String(runId)}/inputs/review-${slot}.md`;
+      writeFileSync(join(projectDir(project), review), `# Comments on what ${slot} delivered\n\n${reviewRequest(comments)}\n`, 'utf8');
+      const said = cleanPrompt(String(notes ?? ''));
+      const list = [...attachedFiles(project, files), review];
+      const reasons = `${said ? `${said} ` : ''}Fix the ${comments.length} comment(s) I left in what you delivered: they are in ${review.split('/').pop()}, each with its file, page and marked text.`;
+      return failing(() => reject(dir, reasons, true, 'user', list, withAttached(project, reasons, list)));
     },
     // ai: another AI tool for the step (one installed on this computer), e.g. when its own is not.
     retryOperationStep: (project: string, runId: unknown, ai?: unknown) => {
@@ -3674,7 +3736,7 @@ export function createService(root: string, deps: Deps) {
       return true;
     },
 
-    setupProject: (project: string, req: { name?: unknown; description?: unknown; linkedSkills?: unknown; agents?: unknown; contextFiles?: unknown; folders?: unknown; defaults?: unknown; startInstructions?: unknown; cleanOutputsAfterContext?: unknown }) => {
+    setupProject: (project: string, req: { name?: unknown; description?: unknown; linkedSkills?: unknown; agents?: unknown; contextFiles?: unknown; folders?: unknown; defaults?: unknown; startInstructions?: unknown; cleanOutputsAfterContext?: unknown; notify?: unknown }) => {
       const file = join(projectDir(project), 'project.json');
       // The description keeps its lines, as when it is edited on its own (setProjectDescription); requests clean it when they quote it.
       const description = String(req?.description ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 2000);
@@ -3700,6 +3762,7 @@ export function createService(root: string, deps: Deps) {
         ...data, ...(name !== undefined ? { name } : {}), description, linkedSkills: linked.sort(),
         ...(defaults !== undefined ? { defaults } : {}), ...(startInstructions !== undefined ? { startInstructions } : {}),
         ...(req?.cleanOutputsAfterContext !== undefined ? { cleanOutputsAfterContext: req.cleanOutputsAfterContext === true } : {}),
+        ...(req?.notify !== undefined ? { notify: req.notify !== false } : {}),
       }, null, 2)}\n`);
       if (name !== undefined) projectsScan = null; // see setProjectName
       if (agents) failing(() => setAgentsOfProject(project, agents, root));
@@ -3930,10 +3993,12 @@ export function createService(root: string, deps: Deps) {
       return service.evolution(kind, name, project);
     },
     // "Teach this item something": what the person wants, in their words, for the workspace or only one project.
-    teach: (kind: unknown, name: unknown, text: unknown, project?: unknown) => {
+    // source: where it was taught (an operation's conversation names the operation and the step); Moki settings by default.
+    teach: (kind: unknown, name: unknown, text: unknown, project?: unknown, source?: unknown) => {
       const item = failing(() => evolutionItem(kind, name, root));
       const own = typeof project === 'string' && project ? { id: project, dir: projectDir(project) } : undefined;
-      failing(() => learn({ kind: item.kind, name: item.name, text, scope: own ? 'project' : 'workspace', source: 'Moki settings' }, root, own));
+      const from = typeof source === 'string' && source.trim() ? cleanPrompt(source).slice(0, 300) : 'Moki settings';
+      failing(() => learn({ kind: item.kind, name: item.name, text, scope: own ? 'project' : 'workspace', source: from }, root, own));
       return service.evolution(kind, name, project);
     },
     dismissTeaching: (kind: unknown, name: unknown, learningId: unknown, project?: unknown) => {

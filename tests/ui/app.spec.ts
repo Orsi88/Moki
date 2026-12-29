@@ -9,6 +9,7 @@ import { basename, join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { ROOT } from '../../scripts/lib/repo.mjs';
 import { launchMoki } from './launch.ts';
+import { writeStoryReviewer } from '../story-reviewer.ts';
 
 // 1×1 PNG. The window accepts data: images; this is enough to prove the logo landed.
 const PNG = Buffer.from(
@@ -37,6 +38,7 @@ function fixture(): string {
   cpSync(join(ROOT, 'agents'), join(root, 'agents'), { recursive: true });
   cpSync(join(ROOT, 'activities'), join(root, 'activities'), { recursive: true });
   cpSync(join(ROOT, 'templates'), join(root, 'templates'), { recursive: true });
+  writeStoryReviewer(root);
   addProject(root, 'acme', 'Acme Library');
   return root;
 }
@@ -602,7 +604,7 @@ test.describe.serial('Moki settings', () => {
     // The first time, an example to learn from: three lanes, the Moki agents, approval between them.
     const example = page.locator('.library-item', { hasText: 'Exemplo: da história às evidências' });
     await example.click();
-    await expect(page.locator('.ops-card-name')).toHaveText(['Revisor de histórias', 'Designer de testes', 'Montador de evidência']);
+    await expect(page.locator('.ops-card-name')).toHaveText(['Irene', 'Designer de testes', 'Montador de evidência']);
     await expect(page.getByRole('region', { name: 'Checagem' }).locator('.ops-panel-head .pill')).toHaveText('Pronta');
     await page.getByRole('button', { name: 'Voltar para Operações' }).click(); // the list, like every tab
     await page.getByRole('button', { name: 'Nova operação' }).click();
@@ -611,17 +613,17 @@ test.describe.serial('Moki settings', () => {
       if (!(await page.locator('.ops-palette').isVisible())) await page.getByRole('button', { name: '+ Adicionar agente' }).click();
       await page.locator('.ops-palette button', { has: page.locator('.ops-palette-name', { hasText: new RegExp(`^${name}$`) }) }).click();
     };
-    await pick('Revisor de histórias');
+    await pick('Irene');
     await pick('Designer de testes'); // linked to the end of the line on its own
 
-    const arrow = page.getByRole('button', { name: 'Seta de Revisor de histórias para Designer de testes' });
+    const arrow = page.getByRole('button', { name: 'Seta de Irene para Designer de testes' });
     await expect(arrow).toHaveText('Aprovação');
     const inspector = page.getByRole('region', { name: 'Selecionado' });
-    await expect(inspector.getByRole('heading', { level: 2 })).toHaveText('Revisor de histórias → Designer de testes');
+    await expect(inspector.getByRole('heading', { level: 2 })).toHaveText('Irene → Designer de testes');
     await inspector.getByRole('combobox', { name: 'Resposta para Business rules' }).selectOption('review-matrix.json');
     const check = page.getByRole('region', { name: 'Checagem' });
-    await expect(check.locator('.ops-initial-agent')).toHaveText(['requirements-analyst', 'test-designer']);
-    await expect(check.locator('.ops-initial .chip')).toHaveText(['User stories', 'User stories', 'Acceptance criteria']);
+    await expect(check.locator('.ops-initial-agent')).toHaveText(['irene', 'test-designer']);
+    await expect(check.locator('.ops-initial .chip')).toHaveText(['MF number or URL', 'User stories', 'Acceptance criteria']);
     await expect(check).toContainText('Pronta para usar.');
     await expect(check.locator('.ops-panel-head .pill')).toHaveText('Pronta');
 
@@ -704,7 +706,7 @@ test.describe.serial('Moki settings', () => {
     await expect(page.locator('.library-item', { hasText: 'Revisão e testes' })).toBeVisible();
     const [root] = readFileSync(join(scratch, 'root.txt'), 'utf8').trim().split('\n');
     const saved = JSON.parse(readFileSync(join(root, 'workspace', 'library', 'operations', 'revisao-e-testes.json'), 'utf8'));
-    expect(saved.steps.map((s: { agent: string }) => s.agent)).toEqual(['library:requirements-analyst', 'library:test-designer', 'library:failure-analyst']);
+    expect(saved.steps.map((s: { agent: string }) => s.agent)).toEqual(['library:irene', 'library:test-designer', 'library:failure-analyst']);
     expect(saved.links).toEqual([
       { from: 's1', to: 's2', gate: 'auto', map: { 'Business rules': 'review-matrix.json' }, when: '' },
       { from: 's2', to: 's3', gate: 'approval', map: {}, when: '' },
@@ -1305,7 +1307,7 @@ test.describe.serial('Moki operations in a project', () => {
     mkdirSync(join(root, 'workspace', 'library', 'operations'), { recursive: true });
     writeFileSync(join(root, 'workspace', 'library', 'operations', 'fluxo-qa.json'), JSON.stringify({
       schemaVersion: 1, id: 'fluxo-qa', name: 'Fluxo QA', description: 'Revisão e testes', lanes: [],
-      steps: [{ id: 's1', agent: 'library:requirements-analyst', x: 20, y: 60 }, { id: 's2', agent: 'library:test-designer', x: 320, y: 60 }],
+      steps: [{ id: 's1', agent: 'library:story-reviewer', x: 20, y: 60 }, { id: 's2', agent: 'library:test-designer', x: 320, y: 60 }],
       links: [{ from: 's1', to: 's2', gate: 'approval', map: { 'Business rules': 'review-matrix.json' } }],
     }));
     writeFileSync(join(root, 'workspace', 'projects', 'acme', 'inbox', 'us-1.md'), '# US-1');
@@ -1343,9 +1345,9 @@ test.describe.serial('Moki operations in a project', () => {
     await expect(dialog).toHaveCount(0);
 
     const launch = opsPage.getByRole('region', { name: 'Iniciar Fluxo QA' });
-    await expect(launch.locator('.ops-run-agent')).toHaveText(['requirements-analyst', 'test-designer']);
+    await expect(launch.locator('.ops-run-agent')).toHaveText(['story-reviewer', 'test-designer']);
     await launch.getByRole('textbox', { name: 'O que você quer?' }).fill('Revisar o login');
-    await launch.getByRole('textbox', { name: 'User stories (requirements-analyst)' }).fill('US-1 login');
+    await launch.getByRole('textbox', { name: 'User stories (story-reviewer)' }).fill('US-1 login');
     await launch.locator('.ops-run-inputs').first().getByRole('button', { name: 'us-1.md' }).click();
     await launch.getByRole('button', { name: 'Iniciar operação' }).click();
 
@@ -1354,7 +1356,7 @@ test.describe.serial('Moki operations in a project', () => {
     const card = (step: string) => runView.locator(`.ops-run-card[data-step="${step}"]`);
     await expect(card('s1')).toHaveAttribute('data-state', 'running');
     await expect(card('s2')).toHaveAttribute('data-state', 'pending');
-    await expect(runView.locator('.ops-run-panel h2')).toHaveText('requirements-analyst');
+    await expect(runView.locator('.ops-run-panel h2')).toHaveText('story-reviewer');
     // The step's panel takes the right side of the screen: the project panel steps aside while the board shows.
     await expect(opsPage.locator('.workspace.panel-rail')).toHaveCount(1);
     await expect(runView.locator('.ops-run-panel')).toHaveCSS('position', 'absolute');
@@ -1370,7 +1372,7 @@ test.describe.serial('Moki operations in a project', () => {
 
     // The analyst stops to ask something: the run waits for the user and shows the question.
     writeFileSync(join(run, 'waiting', 's1.md'), 'Qual ambiente devo considerar?');
-    await expect(runView.locator('.ops-question')).toContainText('requirements-analyst pergunta: Qual ambiente devo considerar?');
+    await expect(runView.locator('.ops-question')).toContainText('story-reviewer pergunta: Qual ambiente devo considerar?');
     await expect(card('s1')).toHaveAttribute('data-state', 'asking');
     await expect(runView.locator('.ops-run-head .pill')).toHaveText('Aguardando informações');
     // Answered here: its terminal is not open in Moki (the tools are faked), so the step starts again with the answer.
@@ -1394,7 +1396,7 @@ test.describe.serial('Moki operations in a project', () => {
     // Rejected with a reason and sent back: the analyst runs again (its second time) and sees why.
     await runView.getByRole('button', { name: 'Reprovar…' }).click();
     await runView.getByRole('textbox', { name: 'Por que você reprova' }).fill('Falta a regra de senha.');
-    await runView.getByRole('button', { name: 'Devolver para requirements-analyst' }).click();
+    await runView.getByRole('button', { name: 'Devolver para story-reviewer' }).click();
     await expect(card('s2')).toHaveAttribute('data-state', 'cancelled');
     await expect(card('s1')).toHaveAttribute('data-state', 'running');
     await expect(card('s1').locator('.chip')).toHaveText('×2');
@@ -1415,7 +1417,7 @@ test.describe.serial('Moki operations in a project', () => {
 
     // A click on a card shows that step beside the board.
     await card('s1').click();
-    await expect(runView.locator('.ops-run-panel h2')).toHaveText('requirements-analyst');
+    await expect(runView.locator('.ops-run-panel h2')).toHaveText('story-reviewer');
     await expect(runView.locator('.ops-run-panel .ops-run-visit')).toHaveCount(2);
 
     // The list shows each time a step ran (the app remembers it: the next test reads the list).
@@ -1445,8 +1447,8 @@ test.describe.serial('Moki operations in a project', () => {
 
     // Each step arrives with its agent and AI; the operation's start is not flattened to one agent and one AI.
     const launch = opsPage.getByRole('region', { name: 'Iniciar Fluxo QA' });
-    await expect(launch.locator('.ops-run-agent')).toHaveText(['requirements-analyst', 'test-designer']);
-    const analyst = launch.getByRole('button', { name: 'IA de requirements-analyst' });
+    await expect(launch.locator('.ops-run-agent')).toHaveText(['story-reviewer', 'test-designer']);
+    const analyst = launch.getByRole('button', { name: 'IA de story-reviewer' });
     const designer = launch.getByRole('button', { name: 'IA de test-designer' });
     await expect(analyst).toBeVisible();
     await analyst.click();
@@ -2359,7 +2361,7 @@ test.describe.serial('Moki my AIs and the project panel', () => {
     await card.getByRole('button', { name: 'Chamar…', exact: true }).click();
     const dialog = aiPage.getByRole('dialog');
     await dialog.getByRole('tab', { name: /^Agentes/ }).click();
-    await dialog.locator('.invoke-row').filter({ hasText: /^Revisor de histórias/ }).click();
+    await dialog.locator('.invoke-row').filter({ hasText: /^Irene/ }).click();
     await dialog.getByRole('button', { name: 'Continuar sem arquivos' }).click();
     await dialog.getByRole('button', { name: 'Nada mais — continuar' }).click();
     await dialog.getByRole('button', { name: /Num terminal novo/ }).click();
@@ -2380,8 +2382,8 @@ test.describe.serial('Moki my AIs and the project panel', () => {
     for (const name of [/^Atividades/, /^Agentes/, /^Skills/, /^Operações/]) await expect(dialog.getByRole('tab', { name })).toBeVisible();
     await expect(dialog.getByRole('tab', { name: /^Atividades/ })).toHaveAttribute('aria-selected', 'true'); // starts on the activities
     await dialog.getByRole('tab', { name: /^Agentes/ }).click();
-    await dialog.getByRole('searchbox').fill('requirements-analyst');
-    await expect(dialog.locator('.invoke-row').first()).toContainText('Revisor de histórias');
+    await dialog.getByRole('searchbox').fill('irene');
+    await expect(dialog.locator('.invoke-row').first()).toContainText('Irene');
     await aiPage.screenshot({ path: test.info().outputPath('call-picker.png') });
     await dialog.locator('.invoke-row').first().click();
     await dialog.getByRole('button', { name: 'Continuar sem arquivos' }).click();

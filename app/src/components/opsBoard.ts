@@ -28,3 +28,7 @@ export function arrowPath(a: Card, when: string, b: Card): { d: string; mid: { x
   const mid = { x: (x1 + 3 * c1x + 3 * c2x + x2) / 8, y: (y1 + 3 * c1y + 3 * c2y + y2) / 8 };
   return { d: `M${x1} ${y1} C${c1x} ${c1y} ${c2x} ${c2y} ${x2} ${y2}`, mid };
 }
+
+// Whether an arrow waits before the next step (for your approval, or for files in the inbox), and its label.
+export const waits = (gate: string): boolean => gate === 'approval' || gate === 'files';
+export const gateLabel = (gate: string, say: (key: string) => string): string => (gate === 'approval' ? say('Approval') : gate === 'files' ? say('Files') : say('Direct'));

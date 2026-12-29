@@ -33,7 +33,7 @@ Rode a partir de um terminal **sem** `QA_ROOT`, `QA_MCP_SERVER` ou `QA_RUN_TOOL`
 | Arquivo | Tipo | O que cobre |
 |---|---|---|
 | `framework.test.mjs` | Unidade + integração | O validador no repositório real e numa cópia de teste (estrutura, workflows, espelhos e divergências), frontmatter, geração de subagentes, verificação de artefatos e de segredos, o schema do estado das execuções, geração e preenchimento de xlsx e docx, verificação das saídas, o assistente `qa` (atividades, pedidos, cópias para a entrada), renderização de Markdown |
-| `desktop.test.ts` | Integração (+ alguns de unidade) | Projetos (criar, excluir, árvore, ler e editar arquivos, arquivos soltos na entrada, notas), confinamento de arquivos (`fs-guard`), "abrir com" e PdfCraft, abertura das ferramentas de IA (escolhas conferidas contra listas fixas, montagem do pedido, extração de Word, UTF-8 no Windows, sem shell), tags, agentes e a biblioteca de agentes, operações multiagente (definições, execuções, desvios e loops, falhas e novas tentativas, reprovação, respostas, cancelamento), skills (registro, criação, configuração, globais), pastas vinculadas e escrita no repositório, renderização de Markdown/docx/planilhas, sincronização do instalador, a ponte de pedidos da interface, janelas de notas, workspaces, busca |
+| `desktop-*.test.ts` | Integração (+ alguns de unidade) | O serviço do desktop, um arquivo por área, todos com o `desktop-fixture.ts`: `desktop-projects` (criar, excluir, configurações, pastas vinculadas e escrita no repositório, tags, workspaces, busca, suspensão), `desktop-files` (árvore, ler e editar, confinamento com `fs-guard`, arquivos soltos na entrada, notas, "abrir com", PdfCraft, renderização de Markdown/docx/planilhas), `desktop-launch` (abertura das ferramentas de IA: listas fixas, montagem do pedido, UTF-8 no Windows, sem shell, plugins, abas de terminal, Minhas IAs, a ponte de pedidos da interface), `desktop-operations` (definições, execuções, desvios e loops, falhas e novas tentativas, reprovação, respostas, cancelamento), `desktop-skills` (agentes e a biblioteca de agentes, skills, configuração, envios, execuções e a limpeza delas), `desktop-install` (sincronização do instalador, cópias instaladas, download dos apps Craft) |
 | `companion.test.ts` | Integração | Como uma pasta encontra o projeto, o que a IA pode ler (contexto compartilhado espera, segredos nunca), isolamento entre projetos, modos de contexto e o pacote de contexto, o protocolo MCP (inicialização, ferramentas, registro), uma sessão presa a um projeto, o servidor por stdio |
 | `companion-api.test.ts` | Integração | Só as chamadas do painel existem, estado, agentes, ligar e desligar contexto, abrir o Claude Code com `--mcp-config`, copiar para o chat, *Conectar ao Claude Code*, sem projeto, operações pelo painel |
 | `mcp.test.ts` | Unidade + integração | O catálogo (ids, credenciais só como `${VARIAVEL}`, onde um servidor vale), o que um agente recebe, importar configurações, configurações do Claude Code e do Cursor e a mesclagem, variáveis ao iniciar, abertura com `--mcp-config`, sincronização com o Cursor, o serviço e os resultados dos testes, uma execução mantendo os servidores dela, o que a IDE lista, teste de um servidor stdio real |
@@ -51,11 +51,11 @@ Rode a partir de um terminal **sem** `QA_ROOT`, `QA_MCP_SERVER` ou `QA_RUN_TOOL`
 | `icon-font.test.mjs` | Unidade | O desenho do gato na barra de status e a conversão dos caminhos SVG |
 | `wiki.test.mjs` | Unidade | A wiki gerada a partir de `docs/`: todas as páginas, links reescritos, o aviso de versão em desenvolvimento, links quebrados param a geração |
 
-Dois testes de `desktop.test.ts` são pulados no Windows (*app plugins load only in app sessions* e *terminal tabs start only the chosen tool…*): eles conferem linhas de comando POSIX e rodam na CI, no Linux.
+Três testes de `desktop-launch.test.ts` são pulados no Windows (*a missing installable tool…* e os dois *run-tool:*): eles simulam uma IA ausente com o PATH vazio, e no Windows a busca ainda a encontra nas pastas fixas de instalação. Eles rodam na CI, no Linux; os planos de instalação do Windows e o pedido ao run-tool de uma aba de terminal são testados em todos os sistemas.
 
 ### Como são escritos
 
-- **Um workspace temporário por arquivo.** O `desktop.test.ts` cria uma pasta (`mkdtemp`) com uma cópia do framework e um serviço para o arquivo inteiro, e apaga tudo no final; cada teste acrescenta o que precisa e limpa depois. Os testes de operações criam o próprio serviço, com dependências falsas.
+- **Um workspace temporário por arquivo.** Cada `desktop-*.test.ts` chama `desktopFixture()` (em `desktop-fixture.ts`), que cria uma pasta (`mkdtemp`) com uma cópia do framework e um serviço para o arquivo inteiro, e apaga tudo no final; cada teste acrescenta o que precisa e limpa depois. Os testes de operações criam o próprio serviço, com dependências falsas.
 - **Dependências falsas, não mocks de módulo.** O serviço recebe os efeitos como dependências (`launch`, `openFolder`, `detectTools`, `killTerminal`, `terminalAlive`, `writeTerminal`, `fetch`, `pickFolder`…); os testes passam funções que registram o que foi pedido.
 - **O título diz o comportamento**, numa frase que dá para conferir: *"operations: a step whose AI tool cannot open fails once (no retry loop) and is tried again with another AI"*.
 - **Processos reais onde importa:** o servidor MCP do Moki por stdio, um servidor MCP stdio real para o teste de conexão.
@@ -124,7 +124,7 @@ O `compare` imprime a variação em MB e em % e PASS/FAIL por métrica: nenhuma 
 | O que você mudou | O que acrescentar |
 |---|---|
 | Uma função sem efeitos (parser, formato, regra) | Um teste de unidade no arquivo da área |
-| Algo que o serviço do desktop faz | Um teste de integração em `desktop.test.ts` (ou `mcp.test.ts`, `companion*.test.ts` nessas áreas), com uma dependência falsa para cada efeito |
+| Algo que o serviço do desktop faz | Um teste de integração em o `desktop-*.test.ts` da área (ou `mcp.test.ts`, `companion*.test.ts` nessas áreas), com uma dependência falsa para cada efeito |
 | O que a pessoa vê ou clica | Um teste de interface em `tests/ui/app.spec.ts`, no bloco da tela |
 | Um texto do app | A tradução em pt-BR (o `i18n.test.ts` falha sem ela) |
 

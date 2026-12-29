@@ -10,7 +10,10 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { posix, win32 } from 'node:path';
+
+// The paths of the system asked for, whatever system runs this (a Unix folder keeps its / on Windows, and the reverse).
+const joinFor = (platform: NodeJS.Platform) => (platform === 'win32' ? win32.join : posix.join);
 
 const MARK = '__MOKI_PATH__';
 const shellArgs = ['-ilc', `printf '${MARK}%s${MARK}' "$PATH"`];
@@ -71,6 +74,7 @@ export async function windowsPathAsync(env: NodeJS.ProcessEnv = process.env): Pr
 // npm's global folder when the user moved it (npm config set prefix): NPM_CONFIG_PREFIX, else prefix= in ~/.npmrc.
 // Windows puts the commands in the prefix itself, the others in <prefix>/bin. '' when not set.
 export function npmPrefixBin(platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv, read = (f: string) => readFileSync(f, 'utf8')): string {
+  const join = joinFor(platform);
   let prefix = env.NPM_CONFIG_PREFIX ?? env.npm_config_prefix ?? '';
   if (!prefix) { try { prefix = /^\s*prefix\s*=\s*(.+?)\s*$/m.exec(read(join(home, '.npmrc')))?.[1] ?? ''; } catch { /* no .npmrc */ } }
   prefix = prefix.replace(/^["']|["']$/g, '').replace(/^~(?=$|[\\/])/, home);
@@ -79,6 +83,7 @@ export function npmPrefixBin(platform: NodeJS.Platform, home: string, env: NodeJ
 
 // Folders where the AI tools' installers and npm put their commands, per system.
 export function toolDirs(platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const join = joinFor(platform);
   if (platform === 'win32') {
     const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming');
     const local = env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');

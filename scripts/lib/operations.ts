@@ -11,9 +11,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, SLUG, workspaceDir } from './repo.mjs';
-import type { AgentContract } from './agents.ts';
+import { currentAgentName, type AgentContract } from './agents.ts';
 
-export const GATES = ['auto', 'approval'] as const; // auto: the next step starts on its own; approval: after the user's OK
+export const GATES = ['auto', 'approval', 'files'] as const; // auto: the next step starts on its own; approval: after the user's OK;
+// files: when new files arrived in the project's inbox (or after the user's OK)
 export const FROM_FORM = ''; // a link's map value for an input asked in the initial form instead
 export const MAX_ROUNDS = 10;
 
@@ -178,7 +179,7 @@ export function checkOperation(op: Operation, agents: OperationAgent[]): Operati
       if (id === start || ins.some((l) => !l.map[input])) initialInputs.push({ step: id, agent: agent.name, input });
     }
     if (valid.some((l) => l.from === id) && !agent.outputs.length) warn('{agent} delivers no files, so the next step receives nothing from it. Give it outputs (Settings › Agents) or make it the last step.', { agent: agent.name });
-    if (ins.some((l) => l.gate === 'approval') || agent.mcps.some((m) => m.mode === 'execute')) approvals.push(id);
+    if (ins.some((l) => l.gate === 'approval' || l.gate === 'files') || agent.mcps.some((m) => m.mode === 'execute')) approvals.push(id);
   }
   return { errors, warnings, start, order, initialInputs, approvals };
 }
@@ -191,7 +192,8 @@ export function cleanOperation(raw: unknown): Operation {
   const steps = (Array.isArray(r.steps) ? r.steps : []).map((s) => {
     const x = (s ?? {}) as Record<string, unknown>;
     const role = text(x.role, 40);
-    return { id: String(x.id ?? ''), agent: String(x.agent ?? ''), x: at(x.x), y: at(x.y), ...(role ? { role } : {}) };
+    const agent = String(x.agent ?? '').replace(/^library:(.+)$/, (_, n: string) => `library:${currentAgentName(n)}`);
+    return { id: String(x.id ?? ''), agent, x: at(x.x), y: at(x.y), ...(role ? { role } : {}) };
   });
   const lanes = (Array.isArray(r.lanes) ? r.lanes : []).map((l) => {
     const x = (l ?? {}) as Record<string, unknown>;
