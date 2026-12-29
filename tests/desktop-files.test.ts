@@ -265,6 +265,8 @@ test('notes: exported as md, txt and pdf to the file the save dialog returns; no
   const saved = process.env.QA_AGENTS_BROWSER, path = process.env.PATH;
   t.after(() => { if (saved === undefined) delete process.env.QA_AGENTS_BROWSER; else process.env.QA_AGENTS_BROWSER = saved; process.env.PATH = path; });
   if (!existsSync(join(root, 'scripts'))) cpSync(join(ROOT, 'scripts'), join(root, 'scripts'), { recursive: true }); // the framework folder has scripts/pdf.mjs
+  // ...and the packages it imports (katex), as an installed framework has them
+  if (!existsSync(join(root, 'node_modules'))) symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'), 'junction');
   const fake = join(out, 'fake-browser.sh');
   writeFileSync(fake, '#!/bin/sh\nfor a in "$@"; do case "$a" in --print-to-pdf=*) printf %s %PDF-fake > "${a#--print-to-pdf=}";; esac; done\n');
   chmodSync(fake, 0o755);

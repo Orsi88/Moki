@@ -616,7 +616,7 @@ test('operations run without the window: steps start out of sight, their termina
   svc.driveOperations('acme');
   assert.deepEqual(killed, ['t1']);
   const requestFile = /in the file (\S+) \(/.exec(prompts[1])?.[1] ?? '';
-  assert.match(existsSync(join(root, requestFile)) ? readFileSync(join(root, requestFile), 'utf8') : prompts[1], /Your role in this operation: Desenhar os testes\. Do that part only\./);
+  assert.match(requestFile && existsSync(join(root, requestFile)) ? readFileSync(join(root, requestFile), 'utf8') : prompts[1], /Your role in this operation: Desenhar os testes\. Do that part only\./);
 
   // The second step stops with part of its work: accepted as it is, the operation ends (no arrow after it).
   mkdirSync(join(dir, 'outputs', 's2'), { recursive: true });
