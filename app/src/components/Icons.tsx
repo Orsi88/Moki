@@ -95,6 +95,14 @@ export const IconPlay = ({ size }: IconProps) => (
 export const IconPresent = ({ size }: IconProps) => (
   <svg {...base(size)}><path d="M3 4h18M4 4v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4" /><path d="M12 15v3M8.5 21l3.5-3 3.5 3" /><path d="M10 7.5v4l3.5-2z" /></svg>
 );
+// The chat's microphone (speak instead of typing).
+export const IconMic = ({ size }: IconProps) => (
+  <svg {...base(size)}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></svg>
+);
+// Read an answer aloud.
+export const IconSpeaker = ({ size }: IconProps) => (
+  <svg {...base(size)}><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg>
+);
 export const IconPause = ({ size }: IconProps) => (
   <svg {...base(size)}><path d="M8 5v14M16 5v14" /></svg>
 );

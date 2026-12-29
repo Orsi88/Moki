@@ -1,6 +1,7 @@
 // Live project conversations: the process survives a hidden tab; only this project's transcript is persisted.
 // `onChange`: called after each change of a live conversation (text arriving, a tool call, the end of an answer), so
-// the window reads it then instead of polling.
+// the window reads it then instead of polling. `answered`: an answer ended and nothing queued goes next (a notice;
+// not after the person's own stop).
 // A message sent while an answer is coming waits in the conversation's queue and goes by itself when the answer ends;
 // a stop or an error pauses the queue until the person continues it.
 import { randomUUID } from 'node:crypto';
@@ -15,7 +16,8 @@ type Factory = (record: ChatRecord, onEvent: (event: ChatEvent) => void) => Chat
 interface Live { record: ChatRecord; session: ChatSession; create: Factory; handler: (event: ChatEvent) => void; account: string; error?: string }
 const QUEUE_LIMIT = 50;
 
-export function createConversations(onChange: (dir: string, id: string) => void = () => {}, account: (tool: ChatTool) => string = () => '') {
+export function createConversations(onChange: (dir: string, id: string) => void = () => {}, account: (tool: ChatTool) => string = () => '',
+  answered: (dir: string, record: ChatRecord, error: string) => void = () => {}) {
   const live = new Map<string, Live>();
   const key = (dir: string, id: string) => `${dir}\0${id}`;
   const snapshot = (entry: Live): ChatState => ({ record: entry.record, busy: entry.session.busy(), ...(entry.error ? { error: entry.error } : {}) });
@@ -150,6 +152,7 @@ export function createConversations(onChange: (dir: string, id: string) => void 
               broke = false;
               persist(dir, current);
               if (event.ok && record.queue?.length && !record.queuePaused) setImmediate(() => next(dir, record.id));
+              else if (event.error !== 'stopped') answered(dir, record, event.ok ? '' : answer.error ?? '');
             }
           }
           onChange(dir, record.id);

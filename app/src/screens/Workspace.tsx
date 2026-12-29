@@ -28,6 +28,7 @@ import { ChatView } from '../components/ChatView';
 import { FolderView } from '../components/FolderView';
 import { Lightbox, isMedia, type MediaItem } from '../components/Lightbox';
 import { chatTabPrefix, isChatTab } from '../chat-tabs';
+import { setViewing, type Notice } from '../notices';
 import { UsageStatus } from '../components/UsageStatus';
 import { TagPicker } from '../components/TagPicker';
 import { SearchPanel } from '../components/SearchPanel';
@@ -54,7 +55,7 @@ import { readWorkspaceView, writeWorkspaceView } from '../workspace-view-state';
 import { confirmDialog } from '../dialogs';
 import { projectLink, resolveInternal, type Anchor, type LinkJump } from '../internal-links';
 
-interface Props { workspaceId: string; project: ProjectSummary; tools: ToolInfo[]; onHome: () => void; onNewLooseNote: () => void; noteProjects?: { id: string; name: string }[]; settings: SettingsTab | null; onSettings: (tab: SettingsTab | null) => void; onProjectChanged: () => void; launchOnOpen?: boolean; startSetup?: boolean; startNotice?: string; pendingTerminal?: TerminalRef | null; onPendingTerminal?: () => void; pendingPath?: string | null; onPendingPath?: () => void; search?: boolean; onSearch?: () => void; onFound?: (project: string, path?: string) => void; onToolsChanged: (fresh?: boolean) => void; onOtherProjectTerminal?: (terminal: TerminalRef, projectId: string) => void }
+interface Props { workspaceId: string; project: ProjectSummary; tools: ToolInfo[]; onHome: () => void; onNewLooseNote: () => void; noteProjects?: { id: string; name: string }[]; settings: SettingsTab | null; onSettings: (tab: SettingsTab | null) => void; onProjectChanged: () => void; launchOnOpen?: boolean; startSetup?: boolean; startNotice?: string; pendingTerminal?: TerminalRef | null; onPendingTerminal?: () => void; pendingPath?: string | null; onPendingPath?: () => void; pendingNotice?: Notice | null; onPendingNotice?: () => void; search?: boolean; onSearch?: () => void; onFound?: (project: string, path?: string) => void; onToolsChanged: (fresh?: boolean) => void; onOtherProjectTerminal?: (terminal: TerminalRef, projectId: string) => void }
 
 // seen: the tree's size/mtime of the file before the tab read it (see tab-refresh.ts).
 // A .md file is edited and commented in the formatted editor ('edit'); its Markdown source ('source') is edited as text;
@@ -93,7 +94,7 @@ export const linkedNotice = (r: ProjectSummary & { backup?: string }): string =>
   ? t('Linked {folder}. Its AI settings were backed up to {backup}', { folder: r.repository, backup: r.backup })
   : t('Linked {folder}. It has no AI settings (.claude, AGENTS.md…) to back up.', { folder: r.repository }));
 
-export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote, noteProjects = [], settings, onSettings, onProjectChanged, launchOnOpen = false, startSetup = false, startNotice = '', pendingTerminal = null, onPendingTerminal, pendingPath = null, onPendingPath, search = false, onSearch, onFound, onToolsChanged, onOtherProjectTerminal }: Props) {
+export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote, noteProjects = [], settings, onSettings, onProjectChanged, launchOnOpen = false, startSetup = false, startNotice = '', pendingTerminal = null, onPendingTerminal, pendingPath = null, onPendingPath, pendingNotice = null, onPendingNotice, search = false, onSearch, onFound, onToolsChanged, onOtherProjectTerminal }: Props) {
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -601,6 +602,9 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
   }, [project.id]);
   advanceRef.current = advanceOps;
   useEffect(() => { advanceOps(); }, [advanceOps]);
+  // An arrow waiting for files goes on 30 s after the last one arrives, when nothing else changes: look again now and then.
+  // ponytail: a fixed 15 s poll of the open project; a timer per waiting run if more projects need it.
+  useEffect(() => { const timer = window.setInterval(advanceOps, 15_000); return () => window.clearInterval(timer); }, [advanceOps]);
 
   // A skill draft started in Settings opens here, once, when this project comes back.
   useEffect(() => {
@@ -617,6 +621,22 @@ export function Workspace({ workspaceId, project, tools, onHome, onNewLooseNote,
     if (target) openPath(target.path, 'preview', target.anchor);
     onPendingPath?.();
   }, [pendingPath, openPath, onPendingPath, project.id]);
+
+  // A clicked notice opens its chat, run or operation here.
+  useEffect(() => {
+    if (!pendingNotice || pendingNotice.project !== project.id) return;
+    if (pendingNotice.chat) newChat(pendingNotice.chat.tool, pendingNotice.chat.id);
+    else if (pendingNotice.run && pendingNotice.kind === 'operation') showOperationRun(pendingNotice.run);
+    else if (pendingNotice.run) showActivity(pendingNotice.run);
+    onPendingNotice?.();
+  }, [pendingNotice]); // eslint-disable-line react-hooks/exhaustive-deps -- opened once per notice
+
+  // What is in front, so a notice about it is not shown (app/src/notices.ts).
+  useEffect(() => {
+    const chat = !note && !activityView && !opView && !settings && isChatTab(focusKey) ? recall(`${chatTabPrefix(workspaceId, project.id, focusKey)}:id`) ?? '' : '';
+    setViewing({ project: project.id, chat, run: activityView ?? (opView?.kind === 'run' ? opView.id : '') });
+  }, [project.id, workspaceId, focusKey, note, activityView, opView, settings]);
+  useEffect(() => () => setViewing(null), []);
 
   // tool '' opens the user's shell; otherwise the AI tool starts right away in the tab.
   // An AI opened here starts with the project's defaults unless plain; its tab says which ("Claude Code · failure-analyst").

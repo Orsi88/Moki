@@ -43,6 +43,14 @@ The foundations Moki is built on.
 | [Mermaid](https://mermaid.js.org) | Draws the diagrams written as ` ```mermaid ` blocks inside documents — flowcharts, sequences, timelines. | MIT |
 | [Excalidraw](https://excalidraw.com) | The editable hand-drawn style drawings (` ```excalidraw ` blocks), opened in its own editor inside Moki. | MIT |
 
+### Voice
+
+| Tool | What it does in Moki | License |
+|---|---|---|
+| [Transformers.js](https://github.com/huggingface/transformers.js) (Hugging Face) | Runs the speech recognition model of the chat's microphone inside Moki. | Apache-2.0 |
+| [ONNX Runtime Web](https://onnxruntime.ai) (Microsoft) *(through Transformers.js)* | The WebAssembly engine that runs the model. | MIT |
+| [Whisper](https://github.com/openai/whisper) (OpenAI), in the [onnx-community](https://huggingface.co/onnx-community) conversion | The speech recognition model, downloaded once when you first use the microphone. | MIT |
+
 ### Terminals
 
 | Tool | What it does in Moki | License |

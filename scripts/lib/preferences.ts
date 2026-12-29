@@ -1,6 +1,6 @@
 // The workspace's general preferences (workspace/preferences.json), edited in Settings › General and shared by every
-// project of the workspace: where pasted pictures go, where exports start, how a .md opens, and the deliverable
-// language of a new project. A missing or invalid value is the default, so an old or hand-edited file never breaks Moki.
+// project of the workspace: where pasted pictures go, where exports start, how a .md opens, the deliverable
+// language of a new project, the notices of each kind and the chat's voice. A missing or invalid value is the default, so an old or hand-edited file never breaks Moki.
 
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -14,9 +14,24 @@ export interface Preferences {
   exportFolder: string; // where the save dialog of an export starts ('' = the system's choice)
   markdownOpens: 'edit' | 'preview'; // how a .md opens from the tree
   deliverableLanguage: string; // given to a new project ('' = none, as before)
+  // A notice when an AI answers in a chat, an activity's run ends or waits, or an operation's step delivers, waits or
+  // fails (desktop/notify.ts): 'off', or on with one of the sounds Moki plays ('silent' = no sound).
+  notifyChat: NotifySound;
+  notifyActivities: NotifySound;
+  notifyOperations: NotifySound;
+  // The chat's voice (app/src/voice.ts): the Whisper model of the microphone, and the voice and speed that read answers
+  // ('' = the system's voice for the app's language).
+  voiceModel: 'base' | 'small';
+  voiceName: string;
+  voiceRate: number;
 }
 
-export const DEFAULT_PREFERENCES: Preferences = { imagesFolder: 'images', exportFolder: '', markdownOpens: 'edit', deliverableLanguage: '' };
+export const NOTIFY_SOUNDS = ['off', 'silent', 'chime', 'bell', 'pop', 'double'] as const;
+export type NotifySound = typeof NOTIFY_SOUNDS[number];
+const isSound = (v: unknown) => (NOTIFY_SOUNDS as readonly unknown[]).includes(v);
+
+export const DEFAULT_PREFERENCES: Preferences = { imagesFolder: 'images', exportFolder: '', markdownOpens: 'edit', deliverableLanguage: '',
+  notifyChat: 'chime', notifyActivities: 'bell', notifyOperations: 'double', voiceModel: 'base', voiceName: '', voiceRate: 1 };
 
 // One folder name, no path: letters, digits, spaces, dot, dash and underscore; never "." or "..".
 const FOLDER = /^[\p{L}\p{N}_][\p{L}\p{N} ._-]{0,63}$/u;
@@ -27,6 +42,12 @@ const valid: { [K in keyof Preferences]: (value: unknown) => boolean } = {
   exportFolder: (v) => v === '' || (typeof v === 'string' && v.length <= 1024 && isAbsolute(v)),
   markdownOpens: (v) => v === 'edit' || v === 'preview',
   deliverableLanguage: (v) => v === '' || (typeof v === 'string' && LANGUAGES.includes(v)),
+  notifyChat: isSound,
+  notifyActivities: isSound,
+  notifyOperations: isSound,
+  voiceModel: (v) => v === 'base' || v === 'small',
+  voiceName: (v) => typeof v === 'string' && v.length <= 200 && !/[\u0000-\u001f]/.test(v),
+  voiceRate: (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0.5 && v <= 2,
 };
 export const isPreferenceKey = (key: unknown): key is keyof Preferences => typeof key === 'string' && Object.hasOwn(valid, key);
 

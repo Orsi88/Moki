@@ -14,9 +14,13 @@ test('preferences: defaults, valid values kept, invalid ones refused, bad file i
     setPreference(ws, 'markdownOpens', 'preview');
     setPreference(ws, 'deliverableLanguage', 'Portuguese (pt-BR)');
     setPreference(ws, 'exportFolder', ws);
-    assert.deepEqual(readPreferences(ws), { imagesFolder: 'Evidências', markdownOpens: 'preview', deliverableLanguage: 'Portuguese (pt-BR)', exportFolder: ws });
+    setPreference(ws, 'notifyChat', 'off');
+    setPreference(ws, 'notifyOperations', 'pop');
+    setPreference(ws, 'voiceModel', 'small');
+    setPreference(ws, 'voiceRate', 1.25);
+    assert.deepEqual(readPreferences(ws), { ...DEFAULT_PREFERENCES, imagesFolder: 'Evidências', markdownOpens: 'preview', deliverableLanguage: 'Portuguese (pt-BR)', exportFolder: ws, notifyChat: 'off', notifyOperations: 'pop', voiceModel: 'small', voiceRate: 1.25 });
     for (const [key, value] of [['imagesFolder', '../fora'], ['imagesFolder', 'a/b'], ['imagesFolder', '..'], ['imagesFolder', 'x.'], ['markdownOpens', 'source'],
-      ['deliverableLanguage', 'Klingon'], ['exportFolder', 'relative/path'], ['nope', 'x']] as const) {
+      ['deliverableLanguage', 'Klingon'], ['exportFolder', 'relative/path'], ['notifyChat', 'loud'], ['notifyActivities', true], ['voiceModel', 'large'], ['voiceRate', 3], ['voiceRate', '1'], ['voiceName', 'a\nb'], ['nope', 'x']] as const) {
       assert.throws(() => setPreference(ws, key, value), Error, `${key}=${value}`);
     }
     assert.equal(readPreferences(ws).imagesFolder, 'Evidências');

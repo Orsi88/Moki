@@ -294,6 +294,25 @@ test('chat conversations: text after a tool call starts its own paragraph; an an
   assert.equal(conversations.state(dir, quiet).record.messages[1].error, undefined);
 });
 
+test('chat conversations: an answer that ends tells it once (a notice), with its error; the person\'s own stop does not', (t) => {
+  const dir = temp(t);
+  const told: [string, string][] = [];
+  const conversations = createConversations(undefined, undefined, (_dir, record, error) => told.push([record.messages.at(-1)?.text ?? '', error]));
+  const hand = handSession();
+  conversations.send(dir, undefined, 'claude', 'review it', hand.factory);
+  hand.emit({ kind: 'text', delta: 'Done.' } as ChatEvent);
+  assert.deepEqual(told, [], 'nothing while it answers');
+  hand.emit({ kind: 'turn-end', ok: true } as ChatEvent);
+  const failing = handSession();
+  conversations.send(dir, undefined, 'claude', 'again', failing.factory);
+  failing.emit({ kind: 'turn-end', ok: false, error: 'Not logged in' } as ChatEvent);
+  const stopped = handSession();
+  conversations.send(dir, undefined, 'claude', 'long', stopped.factory);
+  stopped.emit({ kind: 'turn-end', ok: false, error: 'stopped' } as ChatEvent);
+  conversations.close(dir);
+  assert.deepEqual(told, [['Done.', ''], ['', 'Not logged in']]);
+});
+
 test('chat conversations: leaving a workspace ends only the idle ones; an answer still coming finishes and is saved', (t) => {
   const dir = temp(t);
   const conversations = createConversations();
@@ -887,6 +906,50 @@ test('chat queue: a message sent during an answer waits, goes when it ends, and 
   assert.deepEqual([back.record.queue?.map((q) => q.text), back.record.queuePaused, back.error], [['fourth'], true, 'The AI did not start.']);
   conversations.queueRemove(dir, id, back.record.queue![0].id);
   assert.equal(readChat(dir, id).queue, undefined);
+});
+
+test('chat queue: a paused queue waits for Continue even when a message typed meanwhile ends well; Continue during an answer never sends over it', async (t) => {
+  const dir = temp(t);
+  const conversations = createConversations();
+  const sent: string[] = [];
+  let emit: (event: ChatEvent) => void = () => {};
+  let working = false;
+  const factory = (_record: unknown, onEvent: (event: ChatEvent) => void): ChatSession => {
+    emit = (event) => { if (event.kind === 'turn-end') working = false; onEvent(event); };
+    return { send: (text: string) => { sent.push(text); working = true; }, stop: () => {}, close: () => {}, busy: () => working, sessionId: () => undefined };
+  };
+  const tick = () => new Promise((r) => setImmediate(r));
+  const id = conversations.send(dir, undefined, 'claude', 'first', factory).record.id;
+  conversations.send(dir, id, 'claude', 'queued', factory);
+  emit({ kind: 'turn-end', ok: false, error: 'stopped' } as ChatEvent);
+  await tick();
+  assert.equal(conversations.state(dir, id).record.queuePaused, true);
+  // the person writes something else while the queue is paused: it goes now, and the queue stays paused after it
+  conversations.send(dir, id, 'claude', 'typed meanwhile', factory);
+  assert.deepEqual(sent, ['first', 'typed meanwhile']);
+  emit({ kind: 'turn-end', ok: true } as ChatEvent);
+  await tick();
+  assert.deepEqual(sent, ['first', 'typed meanwhile'], 'only Continue resumes a paused queue');
+  assert.equal(conversations.state(dir, id).record.queuePaused, true);
+  // Continue while an answer is coming: the queue is resumed, but its message waits for the answer to end
+  conversations.send(dir, id, 'claude', 'another', factory);
+  conversations.queueResume(dir, id);
+  assert.deepEqual(sent, ['first', 'typed meanwhile', 'another'], 'nothing is sent over an answer');
+  assert.deepEqual(conversations.state(dir, id).record.queue?.map((q) => q.text), ['queued']);
+  emit({ kind: 'turn-end', ok: true } as ChatEvent);
+  await tick();
+  assert.deepEqual(sent.at(-1), 'queued');
+});
+
+test('chat queue: at most 50 messages wait; the 51st is refused and the queue stays as it was', (t) => {
+  const dir = temp(t);
+  const conversations = createConversations();
+  const hand = handSession();
+  const id = conversations.send(dir, undefined, 'claude', 'long task', hand.factory).record.id;
+  for (let i = 1; i <= 50; i++) conversations.send(dir, id, 'claude', `m${i}`, hand.factory);
+  assert.throws(() => conversations.send(dir, id, 'claude', 'm51', hand.factory), /queue is full/);
+  const queue = readChat(dir, id).queue!.map((q) => q.text);
+  assert.deepEqual([queue.length, queue[0], queue.at(-1)], [50, 'm1', 'm50']);
 });
 
 test('chat queue: closing the app keeps the queue paused; Continue then hands its first message back to be sent', (t) => {

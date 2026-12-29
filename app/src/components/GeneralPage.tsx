@@ -1,10 +1,21 @@
 // Settings › General: the workspace's preferences (<workspace>/preferences.json, scripts/lib/preferences.ts) - where
-// pasted pictures go, where exports are offered, how a Markdown file opens, the deliverable language of new projects -
+// pasted pictures go, where exports are offered, how a Markdown file opens, the deliverable language of new projects,
+// the notices of each kind and their sounds (app/src/notices.ts) -
 // and Moki's version with a check for updates (the ribbon's update button installs it).
 import { useEffect, useState } from 'react';
-import { api, DELIVERABLE_LANGUAGES, type Preferences, type UpdateInfo } from '../api';
-import { t } from '../i18n';
+import { speak, systemVoices } from '../voice';
+import { api, DELIVERABLE_LANGUAGES, NOTIFY_SOUNDS, type NotifySound, type Preferences, type UpdateInfo } from '../api';
+import { playSound } from '../notices';
+import { IconPlay } from './Icons';
+import { lang, t } from '../i18n';
 import { ListHead } from './ListPage';
+
+const SOUND_NAMES: Record<NotifySound, string> = { off: 'Off', silent: 'On, no sound', chime: 'Chime', bell: 'Bell', pop: 'Pop', double: 'Double beep' };
+const KINDS = [
+  { key: 'notifyChat', label: 'An AI answered in a chat', hint: 'Or stopped with an error.' },
+  { key: 'notifyActivities', label: 'An activity finished', hint: 'Or waits for your approval or answer, or is blocked.' },
+  { key: 'notifyOperations', label: 'A step of an operation', hint: 'Delivered, waits for your approval, or failed.' },
+] as const;
 
 export function GeneralPage() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -13,6 +24,8 @@ export function GeneralPage() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
+  const [voices, setVoices] = useState<{ name: string; lang: string }[]>([]);
+  useEffect(() => { void systemVoices().then((list) => setVoices(list.map((v) => ({ name: v.name, lang: v.lang })))); }, []);
   useEffect(() => {
     api.preferences().then((p) => { setPrefs(p); setImages(p.imagesFolder); }).catch((e: Error) => setError(e.message));
     api.session().then((s) => setVersion(s.version)).catch(() => {});
@@ -64,6 +77,52 @@ export function GeneralPage() {
                 {DELIVERABLE_LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
               </select>
               <span className="muted small">{t('The language of the documents of a project created from now on (each project can change it).')}</span>
+            </label>
+          </div>
+        </section>
+
+        <section className="routine-section">
+          <header><h2>{t('Notifications')}</h2><p className="muted small">{t('A notice when work ends in a chat, activity or operation you are not looking at, each kind with its sound. A project can turn them off in its settings.')}</p></header>
+          <div className="routine-fields">
+            {KINDS.map((k) => (
+              <label key={k.key}>{t(k.label)}
+                <span className="notice-sound">
+                  <select value={prefs[k.key]} onChange={(e) => { const sound = e.target.value as NotifySound; set(k.key, sound); playSound(sound); }}>
+                    {NOTIFY_SOUNDS.map((s) => <option key={s} value={s}>{t(SOUND_NAMES[s])}</option>)}
+                  </select>
+                  <button type="button" className="icon-btn" title={t('Play the sound')} aria-label={t('Play the sound of: {kind}', { kind: t(k.label) })}
+                    disabled={prefs[k.key] === 'off' || prefs[k.key] === 'silent'} onClick={() => playSound(prefs[k.key])}><IconPlay size={14} /></button>
+                </span>
+                <span className="muted small">{t(k.hint)}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <section className="routine-section">
+          <header><h2>{t('Voice in the chat')}</h2><p className="muted small">{t('The microphone turns your speech into text on this computer; the speaker reads an answer aloud with the system voices. The audio never leaves your computer.')}</p></header>
+          <div className="routine-fields">
+            <label>{t('Speech recognition')}
+              <select value={prefs.voiceModel} onChange={(e) => set('voiceModel', e.target.value as Preferences['voiceModel'])}>
+                <option value="base">{t('Fast')}</option>
+                <option value="small">{t('Accurate')}</option>
+              </select>
+              <span className="muted small">{t('Downloaded once, the first time you use the microphone, after you agree. Accurate gets names and technical terms wrong less often, and takes a little longer.')}</span>
+            </label>
+            <label>{t('Reading voice')}
+              <span className="notice-sound">
+                <select value={prefs.voiceName} onChange={(e) => set('voiceName', e.target.value)}>
+                  <option value="">{t('The voice of the app language')}</option>
+                  {voices.map((v) => <option key={v.name} value={v.name}>{`${v.name} (${v.lang})`}</option>)}
+                </select>
+                <button type="button" className="icon-btn" title={t('Listen to this voice')} aria-label={t('Listen to this voice')}
+                  onClick={() => { void speak('settings', t('This is how Moki reads an answer.'), prefs.voiceName, prefs.voiceRate); }}><IconPlay size={14} /></button>
+              </span>
+            </label>
+            <label>{t('Reading speed')}
+              <select value={String(prefs.voiceRate)} onChange={(e) => set('voiceRate', Number(e.target.value))}>
+                {[0.75, 1, 1.25, 1.5, 1.75].map((r) => <option key={r} value={String(r)}>{`${r.toLocaleString(lang)}×`}</option>)}
+              </select>
             </label>
           </div>
         </section>
